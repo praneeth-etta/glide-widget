@@ -34,6 +34,11 @@ internal static class NativeMethods
     public const uint NIF_INFO = 0x10;
     public const uint NIIF_WARNING = 0x2;
 
+    public const uint SWP_NOSIZE = 0x0001;
+    public const uint SWP_NOZORDER = 0x0004;
+    public const uint SWP_NOACTIVATE = 0x0010;
+    public const uint SWP_ASYNCWINDOWPOS = 0x4000;
+
     public const uint MF_STRING = 0x0;
     public const uint TPM_RIGHTBUTTON = 0x0002;
     public const uint TPM_RETURNCMD = 0x0100;
@@ -108,6 +113,13 @@ internal static class NativeMethods
 
     [DllImport("user32.dll", EntryPoint = "PostMessageW")]
     public static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    /// <summary>Blocks until the next desktop composition, i.e. roughly the next vsync.</summary>
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmFlush();
 
     // 64-bit only entry points; the app runs as x64.
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]

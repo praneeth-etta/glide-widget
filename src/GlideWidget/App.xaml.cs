@@ -31,6 +31,13 @@ public partial class App : Application
             return;
         }
 
+        var slowIndex = Array.IndexOf(e.Args, "--slowmo");
+        if (slowIndex >= 0 && slowIndex + 1 < e.Args.Length && double.TryParse(e.Args[slowIndex + 1], out var slow))
+        {
+            PanelWindow.SlowMotion = slow;
+            Log.Info($"slow motion x{slow}");
+        }
+
         // Invisible top-level window that receives hotkey and tray messages.
         _host = new HwndSource(new HwndSourceParameters("GlideWidgetHost")
         {
