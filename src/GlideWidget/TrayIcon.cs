@@ -1,0 +1,105 @@
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
+using static GlideWidget.NativeMethods;
+
+namespace GlideWidget;
+
+/// <summary>Notification-area icon with a right-click menu, owned by the host window.</summary>
+internal sealed class TrayIcon : IDisposable
+{
+    private const int CallbackMessage = WM_APP + 1;
+    private const int ExitCommand = 1;
+
+    private readonly HwndSource _host;
+    private readonly uint _taskbarCreatedMessage;
+    private bool _added;
+
+    public event Action? ExitRequested;
+
+    public TrayIcon(HwndSource host)
+    {
+        _host = host;
+        _taskbarCreatedMessage = RegisterWindowMessage("TaskbarCreated");
+        _host.AddHook(WndProc);
+        Add();
+    }
+
+    public void ShowWarning(string title, string text)
+    {
+        var data = NewData(NIF_INFO);
+        data.szInfoTitle = title;
+        data.szInfo = text;
+        data.dwInfoFlags = NIIF_WARNING;
+        Shell_NotifyIcon(NIM_MODIFY, ref data);
+        Log.Info($"tray notification: {title}: {text}");
+    }
+
+    private void Add()
+    {
+        var data = NewData(NIF_MESSAGE | NIF_ICON | NIF_TIP);
+        data.uCallbackMessage = CallbackMessage;
+        data.hIcon = LoadIcon(IntPtr.Zero, IDI_APPLICATION);
+        data.szTip = "Glide Widget";
+        _added = Shell_NotifyIcon(NIM_ADD, ref data);
+        if (_added)
+            Log.Info("tray icon added");
+        else
+            Log.Warn("tray icon could not be added");
+    }
+
+    private NOTIFYICONDATA NewData(uint flags) => new()
+    {
+        cbSize = (uint)Marshal.SizeOf<NOTIFYICONDATA>(),
+        hWnd = _host.Handle,
+        uID = 1,
+        uFlags = flags,
+        szTip = "",
+        szInfo = "",
+        szInfoTitle = "",
+    };
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == CallbackMessage)
+        {
+            if ((int)(lParam.ToInt64() & 0xFFFF) == WM_RBUTTONUP)
+                ShowMenu();
+            handled = true;
+        }
+        else if ((uint)msg == _taskbarCreatedMessage)
+        {
+            // Explorer restarted; the old icon is gone.
+            Log.Info("taskbar recreated, re-adding tray icon");
+            Add();
+        }
+        return IntPtr.Zero;
+    }
+
+    private void ShowMenu()
+    {
+        var hwnd = _host.Handle;
+        var menu = CreatePopupMenu();
+        AppendMenu(menu, MF_STRING, ExitCommand, "Exit");
+        GetCursorPos(out var pt);
+
+        // Without this the menu won't close when clicking elsewhere.
+        SetForegroundWindow(hwnd);
+        var command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.X, pt.Y, 0, hwnd, IntPtr.Zero);
+        PostMessage(hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
+        DestroyMenu(menu);
+
+        if (command == ExitCommand)
+            ExitRequested?.Invoke();
+    }
+
+    public void Dispose()
+    {
+        if (_added)
+        {
+            var data = NewData(0);
+            Shell_NotifyIcon(NIM_DELETE, ref data);
+            _added = false;
+        }
+        _host.RemoveHook(WndProc);
+    }
+}
