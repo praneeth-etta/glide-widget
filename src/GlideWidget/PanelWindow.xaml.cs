@@ -18,41 +18,76 @@ public enum PanelEdge
 /// <summary>A borderless, topmost panel that glides in from one screen edge.</summary>
 public partial class PanelWindow : Window
 {
-    private const double TopWidth = 640;
-    private const double TopHeight = 320;
-    private const double SideWidth = 380;
-
-    private const double OpenMilliseconds = 200;
-    private const double CloseMilliseconds = 150;
-
     private readonly Stopwatch _openTimer = new();
     private readonly GlideAnimator _animator;
+    private readonly IntPtr _hwnd;
+    private PanelSettings? _panel;
+    private Settings? _settings;
     private bool _isOpen;
+    private bool _destroying;
 
     // Glide-axis positions and the fixed cross-axis coordinate, in physical pixels.
     private double _shownPosition;
     private double _hiddenPosition;
     private int _fixedCoordinate;
+    private int _pixelWidth;
+    private int _pixelHeight;
 
     public PanelEdge Edge { get; }
 
     /// <summary>Stretches glide durations, to judge smoothness by eye (--slowmo N).</summary>
     public static double SlowMotion { get; set; } = 1;
 
-    public PanelWindow(PanelEdge edge, string title, string hotkey)
+    public PanelWindow(PanelEdge edge, string title)
     {
         InitializeComponent();
         Edge = edge;
         Title = title;
         TitleText.Text = title;
-        HintText.Text = $"Press {hotkey} or Esc to close.";
-        SourceInitialized += (_, _) => HideFromAltTab();
+        SourceInitialized += (_, _) => SetUpWindow();
         Deactivated += (_, _) => ClosePanel("focus lost");
         PreviewKeyDown += OnPreviewKeyDown;
 
         // Create the native window now so the first open isn't slowed by it.
-        var hwnd = new WindowInteropHelper(this).EnsureHandle();
-        _animator = new GlideAnimator(hwnd, vertical: edge == PanelEdge.Top, edge.ToString());
+        _hwnd = new WindowInteropHelper(this).EnsureHandle();
+        _animator = new GlideAnimator(_hwnd, vertical: edge == PanelEdge.Top, edge.ToString());
+    }
+
+    /// <summary>Applies new settings. Size and gap take effect on the next open.</summary>
+    internal void Configure(PanelSettings panel, Settings settings)
+    {
+        _panel = panel;
+        _settings = settings;
+        HintText.Text = $"Press {panel.Hotkey.Text} or Esc to close.";
+        Theme.Apply(this, _hwnd);
+    }
+
+    /// <summary>Closes the panel for good (it was disabled in the config).</summary>
+    public void Destroy()
+    {
+        _destroying = true;
+        Close();
+    }
+
+    /// <summary>
+    /// Draws the panel once far off-screen and hides it again, so the first real
+    /// open doesn't pay for WPF's first layout and render.
+    /// </summary>
+    public void Prewarm()
+    {
+        var stopwatch = Stopwatch.StartNew();
+        ShowActivated = false;
+        _animator.Jump(-32000, -32000, 1, 1);
+        ContentRendered += OnPrewarmed;
+        Show();
+
+        void OnPrewarmed(object? sender, EventArgs e)
+        {
+            ContentRendered -= OnPrewarmed;
+            Hide();
+            ShowActivated = true;
+            Log.Info($"panel {Edge} prewarmed in {stopwatch.ElapsedMilliseconds} ms");
+        }
     }
 
     public void Toggle()
@@ -67,19 +102,20 @@ public partial class PanelWindow : Window
     {
         _isOpen = true;
         _openTimer.Restart();
-        PlaceOnEdge();
 
         if (!IsVisible)
         {
-            _animator.Jump(_hiddenPosition, _fixedCoordinate);
+            // Only re-place when hidden; reopening mid-close continues from where it is.
+            PlaceOnEdge();
+            _animator.Jump(_hiddenPosition, _fixedCoordinate, _pixelWidth, _pixelHeight);
             CompositionTarget.Rendering += OnFirstFrame;
             Show();
         }
         Activate();
         SearchBox.Focus();
-        Log.Info($"panel {Edge} opening from {_animator.Position:0} px, size {Width}x{Height}");
+        Log.Info($"panel {Edge} opening from {_animator.Position:0} px to {_shownPosition:0} px, size {_pixelWidth}x{_pixelHeight} px");
 
-        _animator.Glide(_shownPosition, _fixedCoordinate, OpenMilliseconds * SlowMotion, easeOut: true, () =>
+        _animator.Glide(_shownPosition, _fixedCoordinate, _settings!.OpenMilliseconds * SlowMotion, easeOut: true, () =>
             Dispatcher.BeginInvoke(() =>
             {
                 var focused = GetForegroundWindow() == new WindowInteropHelper(this).Handle;
@@ -94,7 +130,7 @@ public partial class PanelWindow : Window
         _isOpen = false;
         Log.Info($"panel {Edge} closing ({reason})");
 
-        _animator.Glide(_hiddenPosition, _fixedCoordinate, CloseMilliseconds * SlowMotion, easeOut: false, () =>
+        _animator.Glide(_hiddenPosition, _fixedCoordinate, _settings!.CloseMilliseconds * SlowMotion, easeOut: false, () =>
             Dispatcher.BeginInvoke(() =>
             {
                 // A reopen may have started after this glide finished.
@@ -120,50 +156,90 @@ public partial class PanelWindow : Window
         }
     }
 
-    // Sets the panel size and works out its on-screen and off-screen positions in pixels.
+    /// <summary>
+    /// Sizes the panel for the monitor under the cursor and works out its on-screen
+    /// and off-screen positions, all in that monitor's physical pixels.
+    /// </summary>
     private void PlaceOnEdge()
     {
-        var area = SystemParameters.WorkArea;
-        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var (area, scale) = Monitors.AtCursor();
+        var gap = (int)Math.Round(_settings!.EdgeGap * scale);
+        var width = Math.Min((int)Math.Round(_panel!.Width * scale), area.Width - 2 * gap);
         switch (Edge)
         {
             case PanelEdge.Top:
-                Width = TopWidth;
-                Height = TopHeight;
-                _fixedCoordinate = (int)Math.Round((area.Left + (area.Width - TopWidth) / 2) * scale);
-                _shownPosition = area.Top * scale;
-                _hiddenPosition = (area.Top - TopHeight) * scale;
+                _pixelWidth = width;
+                _pixelHeight = Math.Min((int)Math.Round(_panel.Height * scale), area.Height - 2 * gap);
+                _fixedCoordinate = area.Left + (area.Width - _pixelWidth) / 2;
+                _shownPosition = area.Top + gap;
+                _hiddenPosition = area.Top - _pixelHeight;
                 break;
             case PanelEdge.Left:
-                Width = SideWidth;
-                Height = area.Height;
-                _fixedCoordinate = (int)Math.Round(area.Top * scale);
-                _shownPosition = area.Left * scale;
-                _hiddenPosition = (area.Left - SideWidth) * scale;
+                _pixelWidth = width;
+                _pixelHeight = area.Height - 2 * gap;
+                _fixedCoordinate = area.Top + gap;
+                _shownPosition = area.Left + gap;
+                _hiddenPosition = area.Left - _pixelWidth;
                 break;
             case PanelEdge.Right:
-                Width = SideWidth;
-                Height = area.Height;
-                _fixedCoordinate = (int)Math.Round(area.Top * scale);
-                _shownPosition = (area.Right - SideWidth) * scale;
-                _hiddenPosition = area.Right * scale;
+                _pixelWidth = width;
+                _pixelHeight = area.Height - 2 * gap;
+                _fixedCoordinate = area.Top + gap;
+                _shownPosition = area.Right - gap - _pixelWidth;
+                _hiddenPosition = area.Right;
                 break;
         }
+        Log.Info($"panel {Edge} placed on monitor work area {area.Left},{area.Top} {area.Width}x{area.Height} px at {scale * 100:0}% scale");
+    }
+
+    private void SetUpWindow()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        HideFromAltTab(hwnd);
+        HideCaptionButtons(hwnd);
+
+        // Acrylic backdrop: WPF paints transparent, DWM fills the whole window with the blur.
+        var source = HwndSource.FromHwnd(hwnd);
+        source.CompositionTarget.BackgroundColor = Colors.Transparent;
+        var margins = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+        DwmExtendFrameIntoClientArea(hwnd, ref margins);
+        var backdrop = DWMSBT_TRANSIENTWINDOW;
+        var backdropResult = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
+        var corners = DWMWCP_ROUND;
+        var cornerResult = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corners, sizeof(int));
+        Log.Info($"panel {Edge} backdrop hr=0x{backdropResult:X8}, corners hr=0x{cornerResult:X8}");
+
+        source.AddHook(WndProc);
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        // Sent when the user switches light/dark mode.
+        if (msg == WM_SETTINGCHANGE && System.Runtime.InteropServices.Marshal.PtrToStringUni(lParam) == "ImmersiveColorSet")
+            Theme.Apply(this, hwnd);
+        return IntPtr.Zero;
     }
 
     // A tool window doesn't appear in Alt-Tab or the taskbar.
-    private void HideFromAltTab()
+    private static void HideFromAltTab(IntPtr hwnd)
     {
-        var hwnd = new WindowInteropHelper(this).Handle;
         var exStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
         exStyle = (exStyle | WS_EX_TOOLWINDOW) & ~(long)WS_EX_APPWINDOW;
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(exStyle));
     }
 
+    // With the glass frame, DWM would otherwise draw a close button in the corner.
+    private static void HideCaptionButtons(IntPtr hwnd)
+    {
+        var style = GetWindowLongPtr(hwnd, GWL_STYLE).ToInt64();
+        style &= ~(long)(WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
+        SetWindowLongPtr(hwnd, GWL_STYLE, new IntPtr(style));
+    }
+
     // Alt+F4 glides the panel away instead of destroying it; only app exit really closes it.
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (!App.IsExiting)
+        if (!App.IsExiting && !_destroying)
         {
             e.Cancel = true;
             ClosePanel("Alt+F4");

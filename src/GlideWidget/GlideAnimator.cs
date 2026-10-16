@@ -26,12 +26,14 @@ internal sealed class GlideAnimator
     /// <summary>Current position along the glide axis, in pixels.</summary>
     public double Position => Volatile.Read(ref _position);
 
-    /// <summary>Places the window without animating.</summary>
-    public void Jump(double position, int fixedCoordinate)
+    /// <summary>Places and sizes the window without animating.</summary>
+    public void Jump(double position, int fixedCoordinate, int width, int height)
     {
         Interlocked.Increment(ref _glideId);
         Volatile.Write(ref _position, position);
-        Move(position, fixedCoordinate);
+        var p = (int)Math.Round(position);
+        var (x, y) = _vertical ? (fixedCoordinate, p) : (p, fixedCoordinate);
+        SetWindowPos(_hwnd, IntPtr.Zero, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
     /// <summary>

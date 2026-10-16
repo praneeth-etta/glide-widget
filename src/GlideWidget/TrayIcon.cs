@@ -8,12 +8,16 @@ namespace GlideWidget;
 internal sealed class TrayIcon : IDisposable
 {
     private const int CallbackMessage = WM_APP + 1;
-    private const int ExitCommand = 1;
+    private const int OpenConfigCommand = 1;
+    private const int ReloadConfigCommand = 2;
+    private const int ExitCommand = 3;
 
     private readonly HwndSource _host;
     private readonly uint _taskbarCreatedMessage;
     private bool _added;
 
+    public event Action? OpenConfigRequested;
+    public event Action? ReloadConfigRequested;
     public event Action? ExitRequested;
 
     public TrayIcon(HwndSource host)
@@ -24,12 +28,16 @@ internal sealed class TrayIcon : IDisposable
         Add();
     }
 
-    public void ShowWarning(string title, string text)
+    public void ShowWarning(string title, string text) => ShowNotification(title, text, NIIF_WARNING);
+
+    public void ShowInfo(string title, string text) => ShowNotification(title, text, NIIF_INFO);
+
+    private void ShowNotification(string title, string text, uint icon)
     {
         var data = NewData(NIF_INFO);
-        data.szInfoTitle = title;
-        data.szInfo = text;
-        data.dwInfoFlags = NIIF_WARNING;
+        data.szInfoTitle = Truncate(title, 63);
+        data.szInfo = Truncate(text, 255);
+        data.dwInfoFlags = icon;
         Shell_NotifyIcon(NIM_MODIFY, ref data);
         Log.Info($"tray notification: {title}: {text}");
     }
@@ -46,6 +54,8 @@ internal sealed class TrayIcon : IDisposable
         else
             Log.Warn("tray icon could not be added");
     }
+
+    private static string Truncate(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
 
     private NOTIFYICONDATA NewData(uint flags) => new()
     {
@@ -79,6 +89,9 @@ internal sealed class TrayIcon : IDisposable
     {
         var hwnd = _host.Handle;
         var menu = CreatePopupMenu();
+        AppendMenu(menu, MF_STRING, OpenConfigCommand, "Open config");
+        AppendMenu(menu, MF_STRING, ReloadConfigCommand, "Reload config");
+        AppendMenu(menu, MF_SEPARATOR, 0, "");
         AppendMenu(menu, MF_STRING, ExitCommand, "Exit");
         GetCursorPos(out var pt);
 
@@ -88,8 +101,12 @@ internal sealed class TrayIcon : IDisposable
         PostMessage(hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
         DestroyMenu(menu);
 
-        if (command == ExitCommand)
-            ExitRequested?.Invoke();
+        switch (command)
+        {
+            case OpenConfigCommand: OpenConfigRequested?.Invoke(); break;
+            case ReloadConfigCommand: ReloadConfigRequested?.Invoke(); break;
+            case ExitCommand: ExitRequested?.Invoke(); break;
+        }
     }
 
     public void Dispose()
