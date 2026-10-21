@@ -1,0 +1,53 @@
+using System.ComponentModel;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace GlideWidget.Shelf;
+
+/// <summary>A pinned folder, or a file or folder inside one. The icon loads when first shown.</summary>
+internal sealed class ShelfItem : INotifyPropertyChanged
+{
+    private ImageSource? _icon;
+    private bool _iconRequested;
+
+    public required string Name { get; init; }
+    public required string FullPath { get; init; }
+    public bool IsFolder { get; init; }
+    public bool IsPinned { get; init; }
+    public string? Detail { get; init; }
+
+    /// <summary>Icon size in physical pixels, set by the view from the monitor's DPI.</summary>
+    public static int IconPixels { get; set; } = 20;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    // Read by the item template, so only items scrolled into view load an icon.
+    public ImageSource? Icon
+    {
+        get
+        {
+            if (_iconRequested)
+                return _icon;
+            _iconRequested = true;
+            _icon = ShellIcons.TryGetCached(FullPath, IsFolder, IconPixels);
+            if (_icon is null)
+            {
+                var dispatcher = Dispatcher.CurrentDispatcher;
+                ShellIcons.Load(FullPath, IsFolder, IconPixels, icon => dispatcher.BeginInvoke(() =>
+                {
+                    _icon = icon;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Icon)));
+                }));
+            }
+            return _icon;
+        }
+    }
+
+    public static string FormatSize(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{Math.Ceiling(bytes / 1024.0):0} KB",
+        < 1024L * 1024 * 1024 => $"{bytes / (1024.0 * 1024):0.0} MB",
+        _ => $"{bytes / (1024.0 * 1024 * 1024):0.0} GB",
+    };
+}

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -15,13 +16,17 @@ public enum ThemeMode
 /// <summary>One panel's resolved settings.</summary>
 internal sealed record PanelSettings(PanelEdge Edge, bool Enabled, HotkeyBinding Hotkey, double Width, double Height);
 
+/// <summary>The file shelf's resolved settings.</summary>
+internal sealed record ShelfSettings(IReadOnlyList<string> PinnedFolders, bool ShowHidden);
+
 /// <summary>Resolved settings: every value present and valid.</summary>
 internal sealed record Settings(
     ThemeMode Theme,
     double EdgeGap,
     double OpenMilliseconds,
     double CloseMilliseconds,
-    IReadOnlyList<PanelSettings> Panels);
+    IReadOnlyList<PanelSettings> Panels,
+    ShelfSettings Shelf);
 
 /// <summary>
 /// Loads %APPDATA%\GlideWidget\config.json. A missing file is created with the
@@ -54,6 +59,16 @@ internal static class Config
             Top = new PanelSection { Enabled = true, Hotkey = "Ctrl+Alt+Down", Width = 640, Height = 320 },
             Left = new PanelSection { Enabled = true, Hotkey = "Ctrl+Alt+Left", Width = 380 },
             Right = new PanelSection { Enabled = false, Hotkey = "Ctrl+Alt+Right", Width = 380 },
+        },
+        Shelf = new ShelfSection
+        {
+            PinnedFolders =
+            [
+                DownloadsFolder(),
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            ],
+            ShowHidden = false,
         },
     };
 
@@ -117,8 +132,45 @@ internal static class Config
                 Panel(PanelEdge.Top, file.Panels?.Top, defaults.Panels!.Top!, problems),
                 Panel(PanelEdge.Left, file.Panels?.Left, defaults.Panels!.Left!, problems),
                 Panel(PanelEdge.Right, file.Panels?.Right, defaults.Panels!.Right!, problems),
-            ]);
+            ],
+            Shelf(file.Shelf, defaults.Shelf!, problems));
     }
+
+    private static ShelfSettings Shelf(ShelfSection? file, ShelfSection defaults, List<string> problems)
+    {
+        var folders = new List<string>();
+        foreach (var entry in file?.PinnedFolders ?? defaults.PinnedFolders!)
+        {
+            if (string.IsNullOrWhiteSpace(entry))
+                continue;
+            string path;
+            try
+            {
+                path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Environment.ExpandEnvironmentVariables(entry.Trim())));
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                problems.Add($"shelf.pinnedFolders \"{entry}\" isn't a valid path; skipped");
+                continue;
+            }
+            if (!Directory.Exists(path))
+                problems.Add($"shelf.pinnedFolders \"{entry}\" doesn't exist; skipped");
+            else if (!folders.Contains(path, StringComparer.OrdinalIgnoreCase))
+                folders.Add(path);
+        }
+        return new ShelfSettings(folders, file?.ShowHidden ?? defaults.ShowHidden!.Value);
+    }
+
+    private static string DownloadsFolder()
+    {
+        var downloads = new Guid("374DE290-123F-4565-9164-39C4925E467B");
+        return SHGetKnownFolderPath(ref downloads, 0, IntPtr.Zero, out var path) == 0
+            ? path
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, [MarshalAs(UnmanagedType.LPWStr)] out string path);
 
     private static PanelSettings Panel(PanelEdge edge, PanelSection? file, PanelSection defaults, List<string> problems)
     {
@@ -158,6 +210,13 @@ internal static class Config
         public double? EdgeGap { get; set; }
         public GlideSection? Glide { get; set; }
         public PanelsSection? Panels { get; set; }
+        public ShelfSection? Shelf { get; set; }
+    }
+
+    private sealed class ShelfSection
+    {
+        public List<string>? PinnedFolders { get; set; }
+        public bool? ShowHidden { get; set; }
     }
 
     private sealed class GlideSection

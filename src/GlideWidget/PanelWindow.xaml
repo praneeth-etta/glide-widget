@@ -27,19 +27,6 @@
                    FontSize="18"
                    FontWeight="SemiBold"
                    Margin="0,0,0,12" />
-        <TextBox x:Name="SearchBox"
-                 DockPanel.Dock="Top"
-                 FontSize="14"
-                 Padding="6,4"
-                 Background="{DynamicResource InputBackground}"
-                 BorderBrush="{DynamicResource InputBorder}"
-                 Foreground="{DynamicResource PanelForeground}"
-                 CaretBrush="{DynamicResource PanelForeground}" />
-        <TextBlock x:Name="HintText"
-                   DockPanel.Dock="Top"
-                   Margin="0,12,0,0"
-                   Opacity="0.6"
-                   TextWrapping="Wrap" />
-        <Grid />
+        <ContentControl x:Name="Body" Focusable="False" />
     </DockPanel>
 </Window>

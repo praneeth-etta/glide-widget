@@ -33,6 +33,10 @@ internal static class Theme
         window.Resources["PanelForeground"] = Brush(light ? "#E4000000" : "#FFFFFFFF");
         window.Resources["InputBackground"] = Brush(light ? "#B3FFFFFF" : "#0FFFFFFF");
         window.Resources["InputBorder"] = Brush(light ? "#1A000000" : "#18FFFFFF");
+        window.Resources["ItemHover"] = Brush(light ? "#0F000000" : "#12FFFFFF");
+        window.Resources["ItemSelected"] = Brush(light ? "#1C000000" : "#26FFFFFF");
+        window.Resources["ScrollThumb"] = Brush(light ? "#55000000" : "#55FFFFFF");
+        window.Resources["FocusBorder"] = Brush(light ? "#66000000" : "#80FFFFFF");
         Log.Info($"theme {(light ? "light" : "dark")} applied to {window.Title}");
     }
 

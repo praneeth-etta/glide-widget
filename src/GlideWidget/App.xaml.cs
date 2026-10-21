@@ -95,7 +95,8 @@ public partial class App : Application
             }
 
             var isNew = panel is null;
-            panel ??= _panels[panelSettings.Edge] = new PanelWindow(panelSettings.Edge, PanelTitles[panelSettings.Edge]);
+            panel ??= _panels[panelSettings.Edge] = new PanelWindow(
+                panelSettings.Edge, PanelTitles[panelSettings.Edge], CreateContent(panelSettings.Edge));
             panel.Configure(panelSettings, settings);
             if (isNew)
                 panel.Prewarm();
@@ -116,6 +117,10 @@ public partial class App : Application
         else if (reload)
             _tray!.ShowInfo("Config reloaded", "Settings applied.");
     }
+
+    // The file shelf lives in the left panel; the others get their widgets later.
+    private static IPanelContent CreateContent(PanelEdge edge) =>
+        edge == PanelEdge.Left ? new Shelf.FileShelfView() : new PlaceholderView();
 
     private void OpenConfig()
     {

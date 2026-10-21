@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using static GlideWidget.NativeMethods;
 
 namespace GlideWidget;
@@ -21,10 +22,16 @@ public partial class PanelWindow : Window
     private readonly Stopwatch _openTimer = new();
     private readonly GlideAnimator _animator;
     private readonly IntPtr _hwnd;
+    private readonly IPanelContent _content;
     private PanelSettings? _panel;
     private Settings? _settings;
     private bool _isOpen;
     private bool _destroying;
+    private bool _dragging;
+    private DateTime _dropGraceUntil;
+
+    // Drop targets often bring themselves to the front just after a drop lands.
+    private static readonly TimeSpan DropGrace = TimeSpan.FromMilliseconds(750);
 
     // Glide-axis positions and the fixed cross-axis coordinate, in physical pixels.
     private double _shownPosition;
@@ -38,14 +45,16 @@ public partial class PanelWindow : Window
     /// <summary>Stretches glide durations, to judge smoothness by eye (--slowmo N).</summary>
     public static double SlowMotion { get; set; } = 1;
 
-    public PanelWindow(PanelEdge edge, string title)
+    internal PanelWindow(PanelEdge edge, string title, IPanelContent content)
     {
         InitializeComponent();
         Edge = edge;
         Title = title;
         TitleText.Text = title;
+        _content = content;
+        Body.Content = content;
         SourceInitialized += (_, _) => SetUpWindow();
-        Deactivated += (_, _) => ClosePanel("focus lost");
+        Deactivated += (_, _) => OnDeactivated();
         PreviewKeyDown += OnPreviewKeyDown;
 
         // Create the native window now so the first open isn't slowed by it.
@@ -58,8 +67,67 @@ public partial class PanelWindow : Window
     {
         _panel = panel;
         _settings = settings;
-        HintText.Text = $"Press {panel.Hotkey.Text} or Esc to close.";
         Theme.Apply(this, _hwnd);
+        _content.Configure(panel, settings);
+    }
+
+    /// <summary>Keeps the panel open while content drags something out of it.</summary>
+    internal void BeginDrag() => _dragging = true;
+
+    /// <summary>
+    /// After a successful drop the panel takes focus back from the drop target, so the
+    /// next file can be dragged straight away. After a cancelled drag it behaves as usual.
+    /// </summary>
+    internal void EndDrag(bool dropped)
+    {
+        _dragging = false;
+        if (!_isOpen)
+            return;
+        if (dropped)
+        {
+            _dropGraceUntil = DateTime.UtcNow + DropGrace;
+            if (!IsActive)
+                Reclaim("drop");
+        }
+        else if (!IsActive)
+        {
+            ClosePanel("focus lost after drag");
+        }
+    }
+
+    private void OnDeactivated()
+    {
+        // The drop target is taking focus; that isn't the user clicking away.
+        if (_dragging)
+            return;
+        if (DateTime.UtcNow < _dropGraceUntil)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Reclaim("drop target activated"));
+            return;
+        }
+        ClosePanel("focus lost");
+    }
+
+    private void Reclaim(string reason)
+    {
+        if (!_isOpen)
+            return;
+        Activate();
+        if (GetForegroundWindow() != _hwnd)
+        {
+            // Windows only lets the app with the latest input take the foreground. Sharing
+            // the focused window's input queue for a moment lets the panel take it back.
+            var foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), out _);
+            var ownThread = GetCurrentThreadId();
+            if (AttachThreadInput(ownThread, foregroundThread, true))
+            {
+                SetForegroundWindow(_hwnd);
+                Activate();
+                AttachThreadInput(ownThread, foregroundThread, false);
+            }
+        }
+        var focused = GetForegroundWindow() == _hwnd;
+        Log.Info($"panel {Edge} took focus back after {reason}, foreground={focused}");
     }
 
     /// <summary>Closes the panel for good (it was disabled in the config).</summary>
@@ -112,7 +180,7 @@ public partial class PanelWindow : Window
             Show();
         }
         Activate();
-        SearchBox.Focus();
+        _content.Opened();
         Log.Info($"panel {Edge} opening from {_animator.Position:0} px to {_shownPosition:0} px, size {_pixelWidth}x{_pixelHeight} px");
 
         _animator.Glide(_shownPosition, _fixedCoordinate, _settings!.OpenMilliseconds * SlowMotion, easeOut: true, () =>
@@ -128,6 +196,7 @@ public partial class PanelWindow : Window
         if (!_isOpen)
             return;
         _isOpen = false;
+        _content.Closed();
         Log.Info($"panel {Edge} closing ({reason})");
 
         _animator.Glide(_hiddenPosition, _fixedCoordinate, _settings!.CloseMilliseconds * SlowMotion, easeOut: false, () =>
@@ -152,7 +221,8 @@ public partial class PanelWindow : Window
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
-            ClosePanel("Esc");
+            if (!_content.HandleEscape())
+                ClosePanel("Esc");
         }
     }
 
