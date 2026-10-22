@@ -20,7 +20,7 @@
         <SolidColorBrush x:Key="InputBackground" Color="#0FFFFFFF" />
         <SolidColorBrush x:Key="InputBorder" Color="#18FFFFFF" />
     </Window.Resources>
-    <DockPanel Margin="16">
+    <DockPanel x:Name="Frame" Margin="16">
         <TextBlock x:Name="TitleText"
                    DockPanel.Dock="Top"
                    FontFamily="Segoe UI Variable Display, Segoe UI"

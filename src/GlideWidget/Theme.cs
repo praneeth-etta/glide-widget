@@ -8,6 +8,14 @@ namespace GlideWidget;
 /// <summary>Light/dark styling: fixed by config, or following the Windows app setting.</summary>
 internal static class Theme
 {
+    /// <summary>Brush keys set by <see cref="Apply"/>; popups copy these from their panel.</summary>
+    public static readonly string[] BrushKeys =
+    [
+        "PanelForeground", "TextSecondary", "TextTertiary", "InputBackground", "InputBorder", "InputSolid",
+        "ItemHover", "ItemSelected", "ScrollThumb", "MenuBackground", "MenuBorder", "FocusBorder", "Divider",
+        "Sheet", "Accent", "AccentSoft", "OnAccent", "Danger", "DangerSoft", "DangerFill",
+    ];
+
     public static ThemeMode Mode { get; set; } = ThemeMode.System;
 
     public static bool IsLight() => Mode switch
@@ -30,21 +38,51 @@ internal static class Theme
         var dark = light ? 0 : 1;
         DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
 
-        window.Resources["PanelForeground"] = Brush(light ? "#E4000000" : "#FFFFFFFF");
+        var accent = AccentColor(light);
+        window.Resources["PanelForeground"] = Brush(light ? "#FF1B1B1B" : "#FFFFFFFF");
+        window.Resources["TextSecondary"] = Brush(light ? "#BD000000" : "#CCFFFFFF");
+        window.Resources["TextTertiary"] = Brush(light ? "#9E000000" : "#A3FFFFFF");
         window.Resources["InputBackground"] = Brush(light ? "#B3FFFFFF" : "#0FFFFFFF");
-        window.Resources["InputBorder"] = Brush(light ? "#1A000000" : "#18FFFFFF");
-        window.Resources["ItemHover"] = Brush(light ? "#0F000000" : "#12FFFFFF");
-        window.Resources["ItemSelected"] = Brush(light ? "#1C000000" : "#26FFFFFF");
+        window.Resources["InputBorder"] = Brush(light ? "#17000000" : "#1AFFFFFF");
+        window.Resources["InputSolid"] = Brush(light ? "#FFFFFFFF" : "#FF1E1E1E");
+        window.Resources["ItemHover"] = Brush(light ? "#0A000000" : "#0FFFFFFF");
+        window.Resources["ItemSelected"] = Brush(light ? "#12000000" : "#1AFFFFFF");
         window.Resources["ScrollThumb"] = Brush(light ? "#55000000" : "#55FFFFFF");
         window.Resources["MenuBackground"] = Brush(light ? "#FFF9F9F9" : "#FF2C2C2C");
-        window.Resources["MenuBorder"] = Brush(light ? "#1A000000" : "#33FFFFFF");
+        window.Resources["MenuBorder"] = Brush(light ? "#1A000000" : "#24FFFFFF");
         window.Resources["FocusBorder"] = Brush(light ? "#66000000" : "#80FFFFFF");
-        Log.Info($"theme {(light ? "light" : "dark")} applied to {window.Title}");
+        window.Resources["Divider"] = Brush(light ? "#12000000" : "#14FFFFFF");
+        window.Resources["Sheet"] = Brush(light ? "#8CFFFFFF" : "#0AFFFFFF");
+        window.Resources["Accent"] = Brush(accent);
+        window.Resources["AccentSoft"] = Brush(Color.FromArgb(light ? (byte)0x1A : (byte)0x29, accent.R, accent.G, accent.B));
+        window.Resources["OnAccent"] = Brush(light ? "#FFFFFFFF" : "#FF000000");
+        window.Resources["Danger"] = Brush(light ? "#FFC42B1C" : "#FFFF99A4");
+        window.Resources["DangerSoft"] = Brush(light ? "#1AC42B1C" : "#24FF99A4");
+        window.Resources["DangerFill"] = Brush("#FFC42B1C");
+        Log.Info($"theme {(light ? "light" : "dark")} applied to {window.Title}, accent {accent}");
     }
 
-    private static SolidColorBrush Brush(string color)
+    /// <summary>
+    /// The Windows accent colour in the shade Windows itself uses on this background:
+    /// a lighter one on dark, a darker one on light.
+    /// </summary>
+    private static Color AccentColor(bool light)
     {
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
+        // AccentPalette holds 8 RGBA colours from lightest to darkest; 1 is "Light 2", 4 is "Dark 1".
+        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent");
+        if (key?.GetValue("AccentPalette") is byte[] { Length: >= 32 } palette)
+        {
+            var i = (light ? 4 : 1) * 4;
+            return Color.FromRgb(palette[i], palette[i + 1], palette[i + 2]);
+        }
+        return (Color)ColorConverter.ConvertFromString(light ? "#005FB8" : "#60CDFF");
+    }
+
+    private static SolidColorBrush Brush(string color) => Brush((Color)ColorConverter.ConvertFromString(color));
+
+    private static SolidColorBrush Brush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
         brush.Freeze();
         return brush;
     }

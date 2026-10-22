@@ -4,7 +4,7 @@ using System.Windows.Threading;
 
 namespace GlideWidget.Shelf;
 
-/// <summary>A pinned folder, or a file or folder inside one. The icon loads when first shown.</summary>
+/// <summary>A file or folder inside a pinned folder. The icon loads when first shown.</summary>
 internal sealed class ShelfItem : INotifyPropertyChanged
 {
     private ImageSource? _icon;
@@ -14,8 +14,16 @@ internal sealed class ShelfItem : INotifyPropertyChanged
     public required string Name { get; init; }
     public required string FullPath { get; init; }
     public bool IsFolder { get; init; }
-    public bool IsPinned { get; init; }
-    public string? Detail { get; init; }
+    public DateTime Modified { get; init; }
+
+    /// <summary>File size in bytes; 0 for folders.</summary>
+    public long Size { get; init; }
+
+    /// <summary>Shown muted at the end of the row: a time, a size, or a folder's item count.</summary>
+    public string? Detail { get; set; }
+
+    /// <summary>The date heading this item sits under ("Today", "Yesterday", ...) when sorted newest first.</summary>
+    public string Group { get; set; } = "";
 
     /// <summary>Icon size in physical pixels, set by the view from the monitor's DPI.</summary>
     public static int IconPixels { get; set; } = 20;

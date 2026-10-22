@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace GlideWidget;
@@ -83,6 +84,41 @@ internal static class Config
         Log.Info($"config loaded: theme={settings.Theme}, panels={string.Join(", ",
             settings.Panels.Select(p => $"{p.Edge}:{(p.Enabled ? p.Hotkey.Text : "off")}"))}");
         return (settings, problems);
+    }
+
+    /// <summary>
+    /// Writes a new shelf.pinnedFolders list into config.json, keeping its other values
+    /// (comments in the file are lost). Returns an error message, or null.
+    /// </summary>
+    public static string? SavePinnedFolders(IReadOnlyList<string> folders)
+    {
+        try
+        {
+            var root = File.Exists(FilePath)
+                ? JsonNode.Parse(File.ReadAllText(FilePath), documentOptions: new JsonDocumentOptions
+                {
+                    CommentHandling = JsonCommentHandling.Skip,
+                    AllowTrailingCommas = true,
+                }) as JsonObject
+                : null;
+            if (root is null)
+                return "config.json can't be read, so the folder wasn't pinned. Fix or delete it first.";
+
+            var shelfKey = root.Select(p => p.Key).FirstOrDefault(k => k.Equals("shelf", StringComparison.OrdinalIgnoreCase)) ?? "shelf";
+            if (root[shelfKey] is not JsonObject shelf)
+                root[shelfKey] = shelf = new JsonObject();
+            var foldersKey = shelf.Select(p => p.Key).FirstOrDefault(k => k.Equals("pinnedFolders", StringComparison.OrdinalIgnoreCase)) ?? "pinnedFolders";
+            shelf[foldersKey] = new JsonArray(folders.Select(f => (JsonNode)JsonValue.Create(f)).ToArray());
+
+            File.WriteAllText(FilePath, root.ToJsonString(JsonOptions));
+            Log.Info($"config: pinned folders saved ({folders.Count})");
+            return null;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"config: couldn't save pinned folders: {ex.Message}");
+            return $"Couldn't update config.json: {ex.Message}";
+        }
     }
 
     private static ConfigFile Read(List<string> problems)

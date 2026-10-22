@@ -1,7 +1,10 @@
 <UserControl x:Class="GlideWidget.Shelf.FileShelfView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontSize="13">
     <UserControl.Resources>
+        <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
         <!-- Slim Windows 11 style scrollbar: a rounded thumb, no arrows or track. -->
         <Style TargetType="ScrollBar">
             <Setter Property="Width" Value="6" />
@@ -32,13 +35,27 @@
             </Setter>
         </Style>
 
+        <!-- Keyboard-only focus ring (WPF shows focus visuals only after keyboard use). -->
+        <Style x:Key="FocusRing">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border BorderBrush="{DynamicResource FocusBorder}" BorderThickness="1" CornerRadius="4" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Text button: the sort toggle and similar. -->
         <Style x:Key="FlatButton" TargetType="Button">
-            <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bg" Background="Transparent" CornerRadius="4" Padding="8,4">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="4" Padding="8,0">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -47,6 +64,140 @@
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Bg" Property="Background" Value="{DynamicResource ItemSelected}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Square icon-only button; the glyph is the content. -->
+        <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource FlatButton}">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource ItemHover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource ItemSelected}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Pinned-folder chip. Tag="active" marks the folder being browsed. -->
+        <Style x:Key="Chip" TargetType="Button">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Margin" Value="0,0,6,6" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+            <Setter Property="Background" Value="{DynamicResource InputBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource InputBorder}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Bg"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="14"
+                                    Padding="12,0">
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </Border>
+                            <Border x:Name="Hover" Background="{DynamicResource ItemHover}" CornerRadius="14" Visibility="Collapsed" />
+                            <Border x:Name="Focus" BorderBrush="{DynamicResource FocusBorder}" BorderThickness="1" CornerRadius="14" Visibility="Collapsed" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Hover" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Focus" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="Tag" Value="active">
+                                <Setter Property="Background" Value="{DynamicResource AccentSoft}" />
+                                <Setter Property="BorderBrush" Value="Transparent" />
+                                <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Round "+" chip with a dashed outline. -->
+        <Style x:Key="AddChip" TargetType="Button">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Margin" Value="0,0,6,6" />
+            <Setter Property="Foreground" Value="{DynamicResource TextTertiary}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <Ellipse x:Name="Hover" Fill="{DynamicResource ItemHover}" Visibility="Collapsed" />
+                            <Ellipse x:Name="Outline" Stroke="{DynamicResource InputBorder}" StrokeThickness="1" StrokeDashArray="3,2" />
+                            <TextBlock HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       FontFamily="{StaticResource IconFont}"
+                                       FontSize="10"
+                                       Text="&#xE710;" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Hover" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Outline" Property="Stroke" Value="{DynamicResource FocusBorder}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Full-width button in the confirmation sheet; Background/Foreground pick its kind. -->
+        <Style x:Key="SheetButton" TargetType="Button">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Background" Value="{DynamicResource InputBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource InputBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Opacity" Value="0.9" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Opacity" Value="0.8" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -63,7 +214,8 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ContextMenu">
-                        <Border Margin="0,0,8,8"
+                        <Border Width="228"
+                                Margin="0,0,8,8"
                                 Padding="4"
                                 Background="{DynamicResource MenuBackground}"
                                 BorderBrush="{DynamicResource MenuBorder}"
@@ -84,14 +236,18 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="MenuItem">
-                        <Border x:Name="Bg" MinWidth="200" Padding="10,6" Background="Transparent" CornerRadius="4">
-                            <Grid>
+                        <Border x:Name="Bg" Height="32" Padding="12,0" Background="Transparent" CornerRadius="4">
+                            <Grid VerticalAlignment="Center">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" />
-                                <TextBlock Grid.Column="1" Margin="24,0,0,0" Opacity="0.6" Text="{TemplateBinding InputGestureText}" />
+                                <TextBlock Grid.Column="1"
+                                           Margin="16,0,0,0"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextTertiary}"
+                                           Text="{TemplateBinding InputGestureText}" />
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -107,11 +263,30 @@
             </Setter>
         </Style>
 
+        <!-- The row of icon buttons at the top of the menu (Cut, Copy, Rename, Delete). -->
+        <Style x:Key="ShelfMenuIconRow" TargetType="MenuItem">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <ContentPresenter Margin="4,2,4,4" ContentSource="Header" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ShelfMenuIconButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
+        </Style>
+
         <Style x:Key="ShelfMenuSeparator" TargetType="Separator">
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Separator">
-                        <Border Height="1" Margin="4,4" Background="{DynamicResource MenuBorder}" />
+                        <Border Height="1" Margin="-4,4" Background="{DynamicResource Divider}" />
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -119,31 +294,32 @@
 
         <Style x:Key="ShelfItemStyle" TargetType="ListBoxItem">
             <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="ToolTip" Value="{Binding FullPath}" />
             <Setter Property="ToolTipService.InitialShowDelay" Value="800" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Bg"
-                                Margin="0,1"
-                                Padding="8,5"
-                                Background="Transparent"
-                                BorderBrush="Transparent"
-                                BorderThickness="1"
-                                CornerRadius="4">
-                            <ContentPresenter />
-                        </Border>
+                        <Grid Height="36">
+                            <Border x:Name="Bg" Background="Transparent" CornerRadius="4" Padding="10,0">
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </Border>
+                            <Border x:Name="Marker"
+                                    Width="3"
+                                    Height="16"
+                                    HorizontalAlignment="Left"
+                                    Background="{DynamicResource Accent}"
+                                    CornerRadius="2"
+                                    Visibility="Collapsed" />
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bg" Property="Background" Value="{DynamicResource ItemHover}" />
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="Bg" Property="Background" Value="{DynamicResource ItemSelected}" />
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource FocusBorder}" />
+                                <Setter TargetName="Marker" Property="Visibility" Value="Visible" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -152,109 +328,305 @@
         </Style>
     </UserControl.Resources>
 
-    <DockPanel>
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header: up, location, and folder actions. -->
+        <DockPanel x:Name="Header" Margin="6,10,8,6">
             <Button x:Name="BackButton"
                     DockPanel.Dock="Left"
-                    Margin="0,0,6,0"
-                    Content="&#xE72B;"
-                    FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                    FontSize="12"
-                    Style="{StaticResource FlatButton}"
-                    ToolTip="Back (Backspace)" />
+                    Content="&#xE76B;"
+                    Foreground="{DynamicResource PanelForeground}"
+                    Style="{StaticResource IconButton}"
+                    ToolTip="Up one level (Backspace)" />
+            <Button x:Name="MoreButton" DockPanel.Dock="Right" Content="&#xE712;" Style="{StaticResource IconButton}" ToolTip="More options" />
+            <Button x:Name="ExplorerButton" DockPanel.Dock="Right" Content="&#xE8A7;" Style="{StaticResource IconButton}" ToolTip="Open in File Explorer" />
+            <Button x:Name="NewFolderButton" DockPanel.Dock="Right" Content="&#xE8F4;" Style="{StaticResource IconButton}" ToolTip="New folder (Ctrl+Shift+N)" />
             <TextBlock x:Name="LocationText"
+                       Margin="4,0"
                        VerticalAlignment="Center"
-                       Opacity="0.8"
+                       FontSize="15"
                        TextTrimming="CharacterEllipsis" />
         </DockPanel>
 
-        <Grid DockPanel.Dock="Top">
-            <TextBox x:Name="SearchBox"
-                     FontSize="14"
-                     Padding="6,4"
-                     Background="{DynamicResource InputBackground}"
-                     BorderBrush="{DynamicResource InputBorder}"
-                     Foreground="{DynamicResource PanelForeground}"
-                     CaretBrush="{DynamicResource PanelForeground}" />
-            <TextBlock x:Name="SearchPlaceholder"
-                       Margin="9,0,0,0"
-                       VerticalAlignment="Center"
-                       FontSize="14"
-                       IsHitTestVisible="False"
-                       Opacity="0.5"
-                       Text="Filter" />
-        </Grid>
+        <!-- Pinned folders as chips; filled in from code. -->
+        <WrapPanel x:Name="Chips" Grid.Row="1" Margin="12,0,6,4" />
 
-        <TextBlock x:Name="StatusText"
-                   DockPanel.Dock="Bottom"
-                   Margin="2,8,0,0"
-                   Opacity="0.6"
-                   TextTrimming="CharacterEllipsis" />
-
-        <!-- Asks before acting on many items at once. Enter confirms, Esc cancels. -->
-        <Border x:Name="ConfirmBar"
-                DockPanel.Dock="Bottom"
-                Margin="0,8,0,0"
-                Padding="10,6"
-                Background="{DynamicResource ItemSelected}"
-                CornerRadius="6"
-                Visibility="Collapsed">
-            <DockPanel>
-                <Button x:Name="ConfirmCancel" DockPanel.Dock="Right" Content="Cancel" Style="{StaticResource FlatButton}" />
-                <Button x:Name="ConfirmOk" DockPanel.Dock="Right" Margin="0,0,4,0" FontWeight="SemiBold" Style="{StaticResource FlatButton}" />
-                <TextBlock x:Name="ConfirmText" VerticalAlignment="Center" TextWrapping="Wrap" />
-            </DockPanel>
+        <!-- Filter box with an accent underline while focused. -->
+        <Border x:Name="FilterBox"
+                Grid.Row="2"
+                Height="32"
+                Margin="12,0,12,6"
+                Background="{DynamicResource InputBackground}"
+                BorderBrush="{DynamicResource InputBorder}"
+                BorderThickness="1"
+                CornerRadius="4">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Margin="10,0,8,0"
+                           VerticalAlignment="Center"
+                           FontFamily="{StaticResource IconFont}"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextTertiary}"
+                           Text="&#xE721;" />
+                <TextBox x:Name="SearchBox"
+                         Grid.Column="1"
+                         VerticalAlignment="Center"
+                         Padding="0"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         CaretBrush="{DynamicResource PanelForeground}"
+                         FocusVisualStyle="{x:Null}"
+                         Foreground="{DynamicResource PanelForeground}" />
+                <TextBlock x:Name="SearchPlaceholder"
+                           Grid.Column="1"
+                           Margin="2,0,0,0"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextTertiary}"
+                           IsHitTestVisible="False"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="MatchCount"
+                           Grid.Column="2"
+                           Margin="8,0,4,0"
+                           VerticalAlignment="Center"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextTertiary}"
+                           Visibility="Collapsed" />
+                <Button x:Name="ClearFilterButton"
+                        Grid.Column="3"
+                        Width="24"
+                        Height="24"
+                        Margin="0,0,3,0"
+                        Content="&#xE711;"
+                        FontSize="10"
+                        Style="{StaticResource IconButton}"
+                        ToolTip="Clear filter (Esc)"
+                        Visibility="Collapsed" />
+                <Border Grid.ColumnSpan="4"
+                        Height="2"
+                        Margin="-1,0,-1,-1"
+                        VerticalAlignment="Bottom"
+                        Background="{DynamicResource Accent}"
+                        CornerRadius="0,0,4,4">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Visibility" Value="Hidden" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=FilterBox}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                </Border>
+            </Grid>
         </Border>
 
-        <ListBox x:Name="Items"
-                 Margin="0,8,0,0"
-                 Background="Transparent"
-                 BorderThickness="0"
-                 FocusVisualStyle="{x:Null}"
-                 ItemContainerStyle="{StaticResource ShelfItemStyle}"
-                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                 SelectionMode="Extended"
-                 TextSearch.TextPath="Name"
-                 VirtualizingPanel.IsVirtualizing="True"
-                 VirtualizingPanel.VirtualizationMode="Recycling">
-            <ListBox.ItemTemplate>
-                <DataTemplate>
-                    <DockPanel>
-                        <Image Width="20"
-                               Height="20"
-                               Margin="0,0,10,0"
-                               RenderOptions.BitmapScalingMode="HighQuality"
-                               Source="{Binding Icon}" />
-                        <TextBlock DockPanel.Dock="Right"
-                                   Margin="8,0,0,0"
-                                   VerticalAlignment="Center"
-                                   Opacity="0.6"
-                                   Text="{Binding Detail}" />
-                        <Grid>
-                            <TextBlock x:Name="NameText"
+        <Grid Grid.Row="3">
+            <ListBox x:Name="Items"
+                     Margin="6,0,6,6"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     FocusVisualStyle="{x:Null}"
+                     ItemContainerStyle="{StaticResource ShelfItemStyle}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     SelectionMode="Extended"
+                     TextSearch.TextPath="Name"
+                     VirtualizingPanel.IsVirtualizing="True"
+                     VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                     VirtualizingPanel.VirtualizationMode="Recycling">
+                <ListBox.GroupStyle>
+                    <GroupStyle>
+                        <GroupStyle.HeaderTemplate>
+                            <DataTemplate>
+                                <TextBlock Margin="10,10,10,4"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextTertiary}"
+                                           Text="{Binding Name}" />
+                            </DataTemplate>
+                        </GroupStyle.HeaderTemplate>
+                    </GroupStyle>
+                </ListBox.GroupStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel>
+                            <Image Width="20"
+                                   Height="20"
+                                   Margin="0,0,10,0"
+                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                   Source="{Binding Icon}" />
+                            <TextBlock DockPanel.Dock="Right"
+                                       Margin="8,0,0,0"
                                        VerticalAlignment="Center"
-                                       Text="{Binding Name}"
-                                       TextTrimming="CharacterEllipsis" />
-                            <TextBox x:Name="RenameBox"
-                                     Margin="-3,-2,0,-2"
-                                     Padding="2,1"
-                                     Background="{DynamicResource InputBackground}"
-                                     BorderBrush="{DynamicResource FocusBorder}"
-                                     CaretBrush="{DynamicResource PanelForeground}"
-                                     Foreground="{DynamicResource PanelForeground}"
-                                     KeyDown="OnRenameKeyDown"
-                                     LostKeyboardFocus="OnRenameLostFocus"
-                                     Visibility="Collapsed" />
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextTertiary}"
+                                       Text="{Binding Detail}" />
+                            <Grid>
+                                <TextBlock x:Name="NameText"
+                                           VerticalAlignment="Center"
+                                           Text="{Binding Name}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <Border x:Name="RenameFrame"
+                                        Height="28"
+                                        Margin="-8,0,-4,0"
+                                        Background="{DynamicResource InputSolid}"
+                                        BorderBrush="{DynamicResource InputBorder}"
+                                        BorderThickness="1"
+                                        CornerRadius="4"
+                                        Visibility="Collapsed">
+                                    <Grid>
+                                        <TextBox x:Name="RenameBox"
+                                                 Margin="7,0"
+                                                 VerticalAlignment="Center"
+                                                 Padding="0"
+                                                 Background="Transparent"
+                                                 BorderThickness="0"
+                                                 CaretBrush="{DynamicResource PanelForeground}"
+                                                 Foreground="{DynamicResource PanelForeground}"
+                                                 SelectionBrush="{DynamicResource Accent}"
+                                                 KeyDown="OnRenameKeyDown"
+                                                 LostKeyboardFocus="OnRenameLostFocus" />
+                                        <Border Height="2"
+                                                Margin="-1,0,-1,-1"
+                                                VerticalAlignment="Bottom"
+                                                Background="{DynamicResource Accent}"
+                                                CornerRadius="0,0,4,4" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </DockPanel>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                                <Setter TargetName="NameText" Property="Visibility" Value="Hidden" />
+                                <Setter TargetName="RenameFrame" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <!-- Shown when the list is empty: an empty folder, no matches, or nothing pinned. -->
+            <StackPanel x:Name="EmptyState"
+                        Margin="24,48,24,0"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Top"
+                        Visibility="Collapsed">
+                <TextBlock x:Name="EmptyText"
+                           Foreground="{DynamicResource TextTertiary}"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap" />
+                <Button x:Name="EmptyPinButton"
+                        Margin="0,12,0,0"
+                        Padding="16,0"
+                        HorizontalAlignment="Center"
+                        Background="{DynamicResource Accent}"
+                        BorderThickness="0"
+                        Content="Pin a folder"
+                        FontWeight="SemiBold"
+                        Foreground="{DynamicResource OnAccent}"
+                        Style="{StaticResource SheetButton}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Bottom: one of the footer, the selection bar, or the confirmation sheet. -->
+        <Grid Grid.Row="4">
+            <Border x:Name="Footer" Height="40" Padding="16,0,8,0" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0">
+                <DockPanel>
+                    <Button x:Name="SortButton" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" ToolTip="Change the sort order">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Margin="0,0,6,0"
+                                       VerticalAlignment="Center"
+                                       FontFamily="{StaticResource IconFont}"
+                                       FontSize="12"
+                                       Text="&#xE8CB;" />
+                            <TextBlock x:Name="SortText" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock x:Name="StatusText"
+                               VerticalAlignment="Center"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextTertiary}"
+                               TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+            </Border>
+
+            <Border x:Name="SelectionBar"
+                    Height="52"
+                    Padding="16,0,6,0"
+                    BorderBrush="{DynamicResource Divider}"
+                    BorderThickness="0,1,0,0"
+                    Visibility="Collapsed">
+                <DockPanel>
+                    <Button x:Name="ClearSelectionButton" DockPanel.Dock="Right" Content="&#xE711;" FontSize="12" Style="{StaticResource IconButton}" ToolTip="Clear selection" />
+                    <Button x:Name="DeleteSelectionButton" DockPanel.Dock="Right" Content="&#xE74D;" Foreground="{DynamicResource Danger}" Style="{StaticResource IconButton}" ToolTip="Delete (Del)" />
+                    <Button x:Name="CutSelectionButton" DockPanel.Dock="Right" Content="&#xE8C6;" Style="{StaticResource IconButton}" ToolTip="Cut (Ctrl+X)" />
+                    <Button x:Name="CopySelectionButton" DockPanel.Dock="Right" Content="&#xE8C8;" Style="{StaticResource IconButton}" ToolTip="Copy (Ctrl+C)" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="SelectionTitle" FontWeight="SemiBold" />
+                        <TextBlock x:Name="SelectionDetail"
+                                   Margin="0,1,0,0"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextTertiary}"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Asks before acting on many items at once. Enter confirms, Esc cancels. -->
+            <Border x:Name="ConfirmSheet"
+                    Padding="16"
+                    Background="{DynamicResource Sheet}"
+                    BorderBrush="{DynamicResource Divider}"
+                    BorderThickness="0,1,0,0"
+                    Visibility="Collapsed">
+                <StackPanel>
+                    <DockPanel>
+                        <Grid Width="32" Height="32" Margin="0,0,12,0" VerticalAlignment="Top">
+                            <Ellipse x:Name="ConfirmIconCircle" Fill="{DynamicResource DangerSoft}" />
+                            <TextBlock x:Name="ConfirmIcon"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       FontFamily="{StaticResource IconFont}"
+                                       FontSize="14"
+                                       Foreground="{DynamicResource Danger}"
+                                       Text="&#xE74D;" />
                         </Grid>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="ConfirmText" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock x:Name="ConfirmDetail"
+                                       Margin="0,4,0,0"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextTertiary}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
                     </DockPanel>
-                    <DataTemplate.Triggers>
-                        <DataTrigger Binding="{Binding IsRenaming}" Value="True">
-                            <Setter TargetName="NameText" Property="Visibility" Value="Hidden" />
-                            <Setter TargetName="RenameBox" Property="Visibility" Value="Visible" />
-                        </DataTrigger>
-                    </DataTemplate.Triggers>
-                </DataTemplate>
-            </ListBox.ItemTemplate>
-        </ListBox>
-    </DockPanel>
+                    <UniformGrid Margin="0,12,0,0" Columns="2">
+                        <Button x:Name="ConfirmOk"
+                                Margin="0,0,4,0"
+                                BorderThickness="0"
+                                FontWeight="SemiBold"
+                                Style="{StaticResource SheetButton}" />
+                        <Button x:Name="ConfirmCancel" Margin="4,0,0,0" Content="Cancel" Style="{StaticResource SheetButton}" />
+                    </UniformGrid>
+                    <TextBlock x:Name="ConfirmHint"
+                               Margin="0,12,0,0"
+                               HorizontalAlignment="Center"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextTertiary}" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
 </UserControl>

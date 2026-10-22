@@ -1,11 +1,15 @@
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace GlideWidget.Shelf;
 
@@ -15,15 +19,25 @@ namespace GlideWidget.Shelf;
 /// </summary>
 public partial class FileShelfView : UserControl, IPanelContent
 {
+    private enum SortOrder
+    {
+        Newest,
+        Name,
+    }
+
     private const double IconSize = 20;
 
     // Opening more files than this at once asks first.
     private const int OpenWithoutAsking = 5;
 
+    // Counting a subfolder's items stops here ("999+ items").
+    private const int CountLimit = 999;
+
     private readonly DispatcherTimer _refreshTimer;
     private readonly DispatcherTimer _messageTimer;
     private IReadOnlyList<string> _pinnedFolders = [];
     private bool _showHidden;
+    private SortOrder _sort = SortOrder.Newest;
     private bool _isOpen;
     private int _loadId;
     private ListCollectionView? _view;
@@ -40,7 +54,7 @@ public partial class FileShelfView : UserControl, IPanelContent
     private Func<Task>? _pendingAction;
     private string? _message;
 
-    // Null while showing the pinned folders.
+    // The pinned folder being browsed and the folder inside it; null when nothing is pinned.
     private string? _root;
     private string? _current;
 
@@ -62,6 +76,17 @@ public partial class FileShelfView : UserControl, IPanelContent
         _messageTimer.Stop();
 
         BackButton.Click += (_, _) => GoUp();
+        NewFolderButton.Click += (_, _) => _ = NewFolder();
+        ExplorerButton.Click += (_, _) => OpenInExplorer();
+        MoreButton.Click += (_, _) => ShowMoreMenu();
+        SortButton.Click += (_, _) => ToggleSort();
+        ClearFilterButton.Click += (_, _) => { SearchBox.Clear(); SearchBox.Focus(); };
+        EmptyPinButton.Click += (_, _) => PinFolder();
+        CopySelectionButton.Click += (_, _) => CopySelection(cut: false);
+        CutSelectionButton.Click += (_, _) => CopySelection(cut: true);
+        DeleteSelectionButton.Click += (_, _) => DeleteSelection();
+        ClearSelectionButton.Click += (_, _) => { Items.SelectedItems.Clear(); SearchBox.Focus(); };
+        PreviewKeyDown += OnShelfKeyDown;
         SearchBox.TextChanged += (_, _) => OnFilterChanged();
         SearchBox.PreviewKeyDown += OnSearchKeyDown;
         Items.PreviewKeyDown += OnItemsKeyDown;
@@ -75,20 +100,32 @@ public partial class FileShelfView : UserControl, IPanelContent
         Items.ContextMenu = new ContextMenu();
         ConfirmOk.Click += async (_, _) => await Confirm();
         ConfirmCancel.Click += (_, _) => CancelConfirm();
-        ShowHome();
+        ShowNothingPinned();
     }
 
-    private bool AtHome => _current is null;
+    private bool HasFolder => _current is not null;
+
+    bool IPanelContent.HasOwnHeader => true;
 
     void IPanelContent.Configure(PanelSettings panel, Settings settings)
     {
-        _pinnedFolders = settings.Shelf.PinnedFolders;
         _showHidden = settings.Shelf.ShowHidden;
-        // The folder being browsed may have been unpinned.
-        if (_root is not null && !_pinnedFolders.Contains(_root, StringComparer.OrdinalIgnoreCase))
-            ShowHome();
-        else
+        SetPinnedFolders(settings.Shelf.PinnedFolders);
+    }
+
+    /// <summary>Updates the chips; if the folder being browsed was unpinned, moves to the first pin.</summary>
+    private void SetPinnedFolders(IReadOnlyList<string> folders)
+    {
+        _pinnedFolders = folders;
+        if (_root is not null && _pinnedFolders.Contains(_root, StringComparer.OrdinalIgnoreCase))
+        {
+            UpdateChips();
             _ = Reload();
+        }
+        else if (_pinnedFolders.Count > 0)
+            Navigate(_pinnedFolders[0], _pinnedFolders[0]);
+        else
+            ShowNothingPinned();
     }
 
     void IPanelContent.Opened()
@@ -131,28 +168,26 @@ public partial class FileShelfView : UserControl, IPanelContent
 
     private List<ShelfItem> SelectedItems() => Items.SelectedItems.Cast<ShelfItem>().ToList();
 
-    private void ShowHome(string? select = null)
+    private void ShowNothingPinned()
     {
         _root = null;
         _current = null;
         CancelConfirm();
         StopWatching();
         SearchBox.Clear();
-        Show(_pinnedFolders.Select(path => new ShelfItem
-        {
-            Name = DisplayName(path),
-            FullPath = path,
-            IsFolder = true,
-            IsPinned = true,
-        }).ToList(), select is null ? [] : [select]);
+        UpdateChips();
+        Show([], []);
     }
 
     private void Navigate(string root, string folder, string? select = null)
     {
+        var switched = _root is null || !SamePath(root, _root);
         _root = root;
         _current = folder;
         CancelConfirm();
         SearchBox.Clear();
+        if (switched)
+            UpdateChips();
         _ = Reload(select is null ? null : [select]);
         if (_isOpen)
             StartWatching();
@@ -161,20 +196,15 @@ public partial class FileShelfView : UserControl, IPanelContent
 
     private void GoUp()
     {
-        if (AtHome)
+        if (!HasFolder || SamePath(_current!, _root!))
             return;
         var from = _current!;
-        if (SamePath(from, _root!))
-            ShowHome(select: from);
-        else
-            Navigate(_root!, Path.GetDirectoryName(from)!, select: from);
+        Navigate(_root!, Path.GetDirectoryName(from)!, select: from);
     }
 
     private void Open(ShelfItem item)
     {
-        if (item.IsPinned)
-            Navigate(item.FullPath, item.FullPath);
-        else if (item.IsFolder)
+        if (item.IsFolder)
             Navigate(_root!, item.FullPath);
         else
             OpenFiles([item]);
@@ -183,17 +213,15 @@ public partial class FileShelfView : UserControl, IPanelContent
     /// <summary>Re-lists the current folder in the background, keeping the selection.</summary>
     private async Task Reload(IReadOnlyCollection<string>? select = null)
     {
-        if (AtHome)
-        {
-            ShowHome();
+        if (!HasFolder)
             return;
-        }
 
         var id = ++_loadId;
         var folder = _current!;
         var keep = select ?? Items.SelectedItems.Cast<ShelfItem>().Select(i => i.FullPath).ToList();
         var showHidden = _showHidden;
-        var items = await Task.Run(() => List(folder, showHidden));
+        var sort = _sort;
+        var items = await Task.Run(() => List(folder, showHidden, sort, DateTime.Now));
         if (id != _loadId)
             return; // A newer navigation or refresh won.
 
@@ -205,13 +233,13 @@ public partial class FileShelfView : UserControl, IPanelContent
             if (parent is not null && !SamePath(folder, _root!) && IsInside(parent, _root!))
                 Navigate(_root!, parent);
             else
-                ShowHome();
+                ShowNothingPinned();
             return;
         }
         Show(items, keep);
     }
 
-    private static List<ShelfItem>? List(string folder, bool showHidden)
+    private static List<ShelfItem>? List(string folder, bool showHidden, SortOrder sort, DateTime now)
     {
         try
         {
@@ -226,11 +254,24 @@ public partial class FileShelfView : UserControl, IPanelContent
                     Name = info.Name,
                     FullPath = info.FullName,
                     IsFolder = info is DirectoryInfo,
-                    Detail = info is FileInfo file ? ShelfItem.FormatSize(file.Length) : null,
+                    Modified = info.LastWriteTime,
+                    Size = info is FileInfo file ? file.Length : 0,
                 })
                 .ToList();
-            // Folders first, then names in Explorer's natural order ("file2" before "file10").
-            items.Sort((a, b) => a.IsFolder != b.IsFolder ? (a.IsFolder ? -1 : 1) : StrCmpLogicalW(a.Name, b.Name));
+
+            // Newest first mixes folders in by date, so a new download is always near the
+            // top. By name puts folders first, in Explorer's natural order ("file2" before "file10").
+            if (sort == SortOrder.Newest)
+                items.Sort((a, b) => b.Modified.CompareTo(a.Modified));
+            else
+                items.Sort((a, b) => a.IsFolder != b.IsFolder ? (a.IsFolder ? -1 : 1) : StrCmpLogicalW(a.Name, b.Name));
+            foreach (var item in items)
+            {
+                item.Group = DateGroup(item.Modified, now);
+                item.Detail = item.IsFolder ? ItemCount(item.FullPath, options)
+                    : sort == SortOrder.Newest ? RelativeTime(item.Modified, now)
+                    : ShelfItem.FormatSize(item.Size);
+            }
             return items;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -239,18 +280,81 @@ public partial class FileShelfView : UserControl, IPanelContent
         }
     }
 
+    private static string? ItemCount(string folder, EnumerationOptions options)
+    {
+        try
+        {
+            var count = new DirectoryInfo(folder).EnumerateFileSystemInfos("*", options).Take(CountLimit + 1).Count();
+            return count switch
+            {
+                0 => "Empty",
+                1 => "1 item",
+                > CountLimit => $"{CountLimit}+ items",
+                _ => $"{count} items",
+            };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    // Thresholds are checked newest first, so a list sorted newest first gets its groups in order.
+    private static string DateGroup(DateTime time, DateTime now)
+    {
+        var today = now.Date;
+        var weekStart = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)); // Monday
+        var monthStart = new DateTime(today.Year, today.Month, 1);
+        if (time >= today)
+            return "Today";
+        if (time >= today.AddDays(-1))
+            return "Yesterday";
+        if (time >= weekStart)
+            return "Earlier this week";
+        if (time >= weekStart.AddDays(-7))
+            return "Last week";
+        if (time >= monthStart)
+            return "Earlier this month";
+        if (time >= monthStart.AddMonths(-1))
+            return "Last month";
+        if (time >= new DateTime(today.Year, 1, 1))
+            return "Earlier this year";
+        return "Older";
+    }
+
+    // "3 min" and "2 h" today, a time yesterday, a weekday this week, then a date.
+    private static string RelativeTime(DateTime time, DateTime now)
+    {
+        var culture = CultureInfo.CurrentCulture;
+        if (time >= now.Date)
+        {
+            var ago = now - time;
+            return ago.TotalMinutes < 1 ? "now" : ago.TotalHours < 1 ? $"{(int)ago.TotalMinutes} min" : $"{(int)ago.TotalHours} h";
+        }
+        if (time >= now.Date.AddDays(-1))
+            return time.ToString("t", culture);
+        if (time >= now.Date.AddDays(-6))
+            return time.ToString("ddd", culture);
+        return time.ToString(time.Year == now.Year ? "d MMM" : "d MMM yyyy", culture);
+    }
+
     private void Show(List<ShelfItem> items, IReadOnlyCollection<string> select)
     {
         _view = new ListCollectionView(items) { Filter = Matches };
+        if (_sort == SortOrder.Newest)
+            _view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ShelfItem.Group)));
         Items.ItemsSource = _view;
         foreach (var item in items.Where(i => select.Contains(i.FullPath, StringComparer.OrdinalIgnoreCase)))
             Items.SelectedItems.Add(item);
         if (Items.SelectedItem is not null)
             Items.ScrollIntoView(Items.SelectedItem);
 
-        BackButton.Visibility = AtHome ? Visibility.Collapsed : Visibility.Visible;
-        LocationText.Text = AtHome ? "Pinned folders" : Breadcrumb();
-        UpdateStatus();
+        BackButton.IsEnabled = HasFolder && !SamePath(_current!, _root!);
+        NewFolderButton.IsEnabled = ExplorerButton.IsEnabled = HasFolder;
+        FilterBox.IsEnabled = HasFolder;
+        SortText.Text = _sort == SortOrder.Newest ? "Newest first" : "Name";
+        UpdateLocation();
+        OnFilterChanged();
     }
 
     private bool Matches(object item) =>
@@ -258,35 +362,143 @@ public partial class FileShelfView : UserControl, IPanelContent
 
     private void OnFilterChanged()
     {
-        SearchPlaceholder.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var filtering = SearchBox.Text.Length > 0;
+        SearchPlaceholder.Visibility = filtering ? Visibility.Collapsed : Visibility.Visible;
+        SearchPlaceholder.Text = HasFolder ? $"Filter {DisplayName(_current!)}" : "Filter";
+        ClearFilterButton.Visibility = filtering ? Visibility.Visible : Visibility.Collapsed;
         _view?.Refresh();
+        MatchCount.Visibility = filtering ? Visibility.Visible : Visibility.Collapsed;
+        if (filtering && _view is not null)
+            MatchCount.Text = $"{_view.Count} of {_view.SourceCollection.Cast<object>().Count()}";
         UpdateStatus();
     }
 
-    private string Breadcrumb()
+    /// <summary>"Downloads › Invoices": the parents muted, the current folder in bold.</summary>
+    private void UpdateLocation()
     {
+        LocationText.Inlines.Clear();
+        if (!HasFolder)
+        {
+            LocationText.Inlines.Add(new Run("File shelf") { FontWeight = FontWeights.SemiBold });
+            return;
+        }
         var relative = Path.GetRelativePath(_root!, _current!);
         var parts = new List<string> { DisplayName(_root!) };
         if (relative != ".")
             parts.AddRange(relative.Split(Path.DirectorySeparatorChar));
-        return string.Join("  ›  ", parts);
+        for (var i = 0; i < parts.Count - 1; i++)
+        {
+            var parent = new Run(parts[i]);
+            parent.SetResourceReference(TextElement.ForegroundProperty, "TextTertiary");
+            var separator = new Run("  ›  ");
+            separator.SetResourceReference(TextElement.ForegroundProperty, "TextTertiary");
+            LocationText.Inlines.Add(parent);
+            LocationText.Inlines.Add(separator);
+        }
+        LocationText.Inlines.Add(new Run(parts[^1]) { FontWeight = FontWeights.SemiBold });
     }
 
+    /// <summary>One chip per pinned folder, the browsed one highlighted, then "+" to pin another.</summary>
+    private void UpdateChips()
+    {
+        Chips.Children.Clear();
+        var chipStyle = (Style)FindResource("Chip");
+        for (var i = 0; i < _pinnedFolders.Count; i++)
+        {
+            var folder = _pinnedFolders[i];
+            var chip = new Button
+            {
+                Content = DisplayName(folder),
+                Style = chipStyle,
+                Tag = _root is not null && SamePath(folder, _root) ? "active" : null,
+                ToolTip = i < 9 ? $"{folder} (Ctrl+{i + 1})" : folder,
+            };
+            chip.Click += (_, _) => Navigate(folder, folder);
+            chip.ContextMenu = new ContextMenu();
+            chip.ContextMenuOpening += (_, e) => chip.ContextMenu = PinnedFolderMenu(folder);
+            Chips.Children.Add(chip);
+        }
+        var add = new Button { Style = (Style)FindResource("AddChip"), ToolTip = "Pin a folder" };
+        add.Click += (_, _) => PinFolder();
+        Chips.Children.Add(add);
+        Chips.Visibility = _pinnedFolders.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ToggleSort()
+    {
+        _sort = _sort == SortOrder.Newest ? SortOrder.Name : SortOrder.Newest;
+        Log.Info($"shelf sort {_sort}");
+        _ = Reload();
+    }
+
+    private void OpenInExplorer()
+    {
+        if (HasFolder && FileActions.Open(_current!) is string error)
+            ShowMessage(error);
+    }
+
+    /// <summary>
+    /// Bottom of the panel: the confirmation sheet while asking, the selection bar when
+    /// several items are selected, otherwise the footer with counts or a message.
+    /// </summary>
     private void UpdateStatus()
     {
-        if (_message is not null)
+        var asking = _pendingAction is not null;
+        var selected = SelectedItems();
+        var selecting = !asking && _renaming is null && _message is null && selected.Count > 1;
+        ConfirmSheet.Visibility = asking ? Visibility.Visible : Visibility.Collapsed;
+        SelectionBar.Visibility = selecting ? Visibility.Visible : Visibility.Collapsed;
+        Footer.Visibility = asking || selecting ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var part in new UIElement[] { Header, Chips, FilterBox, Items })
+            part.Opacity = asking ? 0.4 : 1;
+
+        if (selecting)
         {
-            StatusText.Text = _message;
-            return;
+            SelectionTitle.Text = $"{selected.Count} selected";
+            var files = selected.Where(i => !i.IsFolder).ToList();
+            var size = files.Count > 0 ? ShelfItem.FormatSize(files.Sum(i => i.Size)) : "Folders only";
+            SelectionDetail.Text = $"{size} · drag out to share";
         }
-        var count = _view?.Count ?? 0;
-        var noun = AtHome ? (count == 1 ? "pinned folder" : "pinned folders") : (count == 1 ? "item" : "items");
-        var text = Items.SelectedItems.Count > 1 ? $"{Items.SelectedItems.Count} of {count} {noun} selected" : $"{count} {noun}";
-        if (SearchBox.Text.Length > 0)
-            text += " match the filter";
-        if (AtHome && _pinnedFolders.Count == 0)
-            text = "No pinned folders. Add some under shelf.pinnedFolders in the config.";
-        StatusText.Text = text;
+
+        var all = _view?.SourceCollection.Cast<ShelfItem>().ToList() ?? [];
+        SortButton.Visibility = HasFolder && _renaming is null && _message is null ? Visibility.Visible : Visibility.Collapsed;
+        if (_renaming is not null)
+            StatusText.Text = "Renaming · Enter to save · Esc to cancel";
+        else if (_message is not null)
+            StatusText.Text = _message;
+        else if (!HasFolder)
+            StatusText.Text = "";
+        else
+        {
+            var folders = all.Count(i => i.IsFolder);
+            var files = all.Count - folders;
+            StatusText.Text = all.Count == 0 ? "Empty folder"
+                : string.Join(" · ", new[] { Count(folders, "folder"), Count(files, "file") }.Where(t => t is not null));
+        }
+
+        // Empty states: nothing pinned, an empty folder, or no matches.
+        var visible = _view?.Count ?? 0;
+        EmptyState.Visibility = visible == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyPinButton.Visibility = HasFolder ? Visibility.Collapsed : Visibility.Visible;
+        EmptyText.Text = !HasFolder ? "No pinned folders yet. Pin the folders you grab files from most, like Downloads."
+            : all.Count == 0 ? "This folder is empty."
+            : $"Nothing here matches \u201c{SearchBox.Text}\u201d.";
+
+        static string? Count(int n, string noun) => n == 0 ? null : n == 1 ? $"1 {noun}" : $"{n} {noun}s";
+    }
+
+    // Ctrl+1 to Ctrl+9 jump to a pinned folder, wherever the focus is.
+    private void OnShelfKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.Control || e.Key < Key.D1 || e.Key > Key.D9 || _renaming is not null)
+            return;
+        var index = e.Key - Key.D1;
+        if (index < _pinnedFolders.Count)
+        {
+            Navigate(_pinnedFolders[index], _pinnedFolders[index]);
+            SearchBox.Focus();
+            e.Handled = true;
+        }
     }
 
     private void OnSearchKeyDown(object sender, KeyEventArgs e)
@@ -373,7 +585,7 @@ public partial class FileShelfView : UserControl, IPanelContent
         _dragStart = null;
         _deferredSelect = false;
         _pressedItem = ItemUnderMouse(e);
-        if (AtHome || _pressedItem is null)
+        if (_pressedItem is null)
             return;
         _dragStart = e.GetPosition(Items);
 
@@ -401,7 +613,7 @@ public partial class FileShelfView : UserControl, IPanelContent
         DragOut(_pressedItem!);
     }
 
-    // Pinned folders open on a single click; inside a folder a click selects and a double-click opens.
+    // A click selects and a double-click opens.
     private void OnItemsMouseUp(object sender, MouseButtonEventArgs e)
     {
         _dragStart = null;
@@ -411,10 +623,7 @@ public partial class FileShelfView : UserControl, IPanelContent
             _deferredSelect = false;
             Items.SelectedItems.Clear();
             Items.SelectedItem = _pressedItem;
-            return;
         }
-        if (AtHome && Keyboard.Modifiers == ModifierKeys.None && ItemUnderMouse(e) is ShelfItem item)
-            Open(item);
     }
 
     /// <summary>
@@ -448,7 +657,7 @@ public partial class FileShelfView : UserControl, IPanelContent
 
     private void OnItemsDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (!AtHome && _renaming is null && ItemUnderMouse(e) is ShelfItem item)
+        if (_renaming is null && ItemUnderMouse(e) is ShelfItem item)
             Open(item);
     }
 
@@ -464,7 +673,8 @@ public partial class FileShelfView : UserControl, IPanelContent
         }
         var files = selected.Where(i => !i.IsFolder).ToList();
         if (files.Count > OpenWithoutAsking)
-            AskFirst($"Open {files.Count} files?", "Open", () => { OpenFiles(files); return Task.CompletedTask; });
+            AskFirst($"Open {files.Count} files?", Names(files), "Open", danger: false,
+                () => { OpenFiles(files); return Task.CompletedTask; });
         else
             OpenFiles(files);
     }
@@ -483,14 +693,18 @@ public partial class FileShelfView : UserControl, IPanelContent
 
     private void DeleteSelection()
     {
-        if (AtHome)
-            return;
         var selected = SelectedItems();
         if (selected.Count == 1)
             _ = Recycle(selected);
         else if (selected.Count > 1)
-            AskFirst($"Move {selected.Count} items to the Recycle Bin?", "Delete", () => Recycle(selected));
+            AskFirst($"Move {selected.Count} items to the Recycle Bin?",
+                $"{Names(selected)} · you can restore them from the Recycle Bin.", "Delete", danger: true,
+                () => Recycle(selected));
     }
+
+    // "a.pdf, b.pdf and 3 more" for the confirmation sheet.
+    private static string Names(IReadOnlyList<ShelfItem> items) =>
+        string.Join(", ", items.Take(2).Select(i => i.Name)) + (items.Count > 2 ? $" and {items.Count - 2} more" : "");
 
     private async Task Recycle(IReadOnlyList<ShelfItem> items)
     {
@@ -516,7 +730,7 @@ public partial class FileShelfView : UserControl, IPanelContent
 
     private void CopySelection(bool cut)
     {
-        if (AtHome)
+        if (!HasFolder)
             return;
         var selected = SelectedItems();
         if (selected.Count == 0)
@@ -528,7 +742,7 @@ public partial class FileShelfView : UserControl, IPanelContent
 
     private async Task Paste()
     {
-        if (AtHome)
+        if (!HasFolder)
             return;
         var panel = Panel;
         panel?.HoldOpen();
@@ -546,7 +760,7 @@ public partial class FileShelfView : UserControl, IPanelContent
 
     private async Task NewFolder()
     {
-        if (AtHome)
+        if (!HasFolder)
             return;
         string path;
         try
@@ -573,7 +787,7 @@ public partial class FileShelfView : UserControl, IPanelContent
 
     private void BeginRename()
     {
-        if (AtHome || Items.SelectedItems.Count != 1 || Items.SelectedItem is not ShelfItem item)
+        if (Items.SelectedItems.Count != 1 || Items.SelectedItem is not ShelfItem item)
             return;
         CancelConfirm();
         Items.ScrollIntoView(item);
@@ -583,6 +797,7 @@ public partial class FileShelfView : UserControl, IPanelContent
 
         _renaming = item;
         item.IsRenaming = true;
+        UpdateStatus();
         container.UpdateLayout();
         if (FindChild<TextBox>(container) is not TextBox box)
             return;
@@ -611,6 +826,7 @@ public partial class FileShelfView : UserControl, IPanelContent
             return;
         _renaming = null;
         item.IsRenaming = false;
+        UpdateStatus();
 
         var error = FileActions.Rename(item.FullPath, box.Text);
         if (error is not null)
@@ -628,18 +844,29 @@ public partial class FileShelfView : UserControl, IPanelContent
             return;
         _renaming = null;
         item.IsRenaming = false;
+        UpdateStatus();
         FocusSelectedItem();
     }
 
     // ---- Confirmation and messages ----
 
-    /// <summary>Shows a question above the status line; Enter or the button runs the action.</summary>
-    private void AskFirst(string question, string actionLabel, Func<Task> action)
+    /// <summary>Shows a question in a sheet at the bottom; Enter or the button runs the action.</summary>
+    private void AskFirst(string question, string detail, string actionLabel, bool danger, Func<Task> action)
     {
         _pendingAction = action;
         ConfirmText.Text = question;
+        ConfirmDetail.Text = detail;
         ConfirmOk.Content = actionLabel;
-        ConfirmBar.Visibility = Visibility.Visible;
+        ConfirmHint.Text = $"Enter to {actionLabel.ToLowerInvariant()} · Esc to cancel";
+        ConfirmIcon.Text = danger ? "\uE74D" : "\uE8E5";
+        ConfirmIcon.SetResourceReference(TextBlock.ForegroundProperty, danger ? "Danger" : "Accent");
+        ConfirmIconCircle.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, danger ? "DangerSoft" : "AccentSoft");
+        ConfirmOk.SetResourceReference(BackgroundProperty, danger ? "DangerFill" : "Accent");
+        if (danger)
+            ConfirmOk.Foreground = Brushes.White;
+        else
+            ConfirmOk.SetResourceReference(ForegroundProperty, "OnAccent");
+        UpdateStatus();
     }
 
     private async Task Confirm()
@@ -652,8 +879,10 @@ public partial class FileShelfView : UserControl, IPanelContent
 
     private void CancelConfirm()
     {
+        if (_pendingAction is null)
+            return;
         _pendingAction = null;
-        ConfirmBar.Visibility = Visibility.Collapsed;
+        UpdateStatus();
     }
 
     private void ShowMessage(string message)
@@ -664,57 +893,73 @@ public partial class FileShelfView : UserControl, IPanelContent
         _messageTimer.Start();
     }
 
-    // ---- Right-click menu ----
+    // ---- Right-click and "More" menus ----
 
     private void OnContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
+        if (!HasFolder)
+        {
+            e.Handled = true;
+            return;
+        }
         // Right-clicking empty space acts on the folder itself, not the old selection.
         var fromKeyboard = e.CursorLeft < 0;
         if (!fromKeyboard && ItemsControl.ContainerFromElement(Items, (DependencyObject)e.OriginalSource) is null)
             Items.SelectedItems.Clear();
 
         var selected = SelectedItems();
-        var menu = new ContextMenu { Style = (Style)FindResource("ShelfMenu") };
-        // The menu opens in its own popup; give it the panel's current theme brushes.
-        foreach (var key in new[] { "PanelForeground", "ItemHover", "MenuBackground", "MenuBorder" })
-            menu.Resources[key] = FindResource(key);
-
-        if (AtHome)
+        var menu = NewMenu();
+        if (selected.Count > 0)
         {
-            if (selected.Count != 1)
-            {
-                e.Handled = true;
-                return;
-            }
-            Add(menu, "Open", "Enter", () => Open(selected[0]));
+            AddIconRow(menu,
+                ("\uE8C6", "Cut (Ctrl+X)", () => CopySelection(cut: true), true, false),
+                ("\uE8C8", "Copy (Ctrl+C)", () => CopySelection(cut: false), true, false),
+                ("\uE8AC", "Rename (F2)", BeginRename, selected.Count == 1, false),
+                ("\uE74D", "Delete (Del)", DeleteSelection, true, true));
+            Add(menu, "Open", "Enter", OpenSelection);
             Add(menu, "Show in Explorer", null, () => FileActions.ShowInExplorer(selected[0].FullPath));
-        }
-        else
-        {
-            if (selected.Count > 0)
-            {
-                Add(menu, "Open", "Enter", OpenSelection);
-                Add(menu, "Show in Explorer", null, () => FileActions.ShowInExplorer(selected[0].FullPath));
-                AddSeparator(menu);
-                Add(menu, "Cut", "Ctrl+X", () => CopySelection(cut: true));
-                Add(menu, "Copy", "Ctrl+C", () => CopySelection(cut: false));
-            }
-            Add(menu, "Paste", "Ctrl+V", () => _ = Paste(), FileActions.ClipboardHasFiles());
-            if (selected.Count > 0)
-            {
-                AddSeparator(menu);
-                Add(menu, "Rename", "F2", BeginRename, selected.Count == 1);
-                Add(menu, "Delete", "Del", DeleteSelection);
-            }
             AddSeparator(menu);
-            Add(menu, "New folder", "Ctrl+Shift+N", () => _ = NewFolder());
-            if (selected.Count > 0)
-            {
-                AddSeparator(menu);
-                Add(menu, "Properties", "Alt+Enter", ShowProperties, selected.Count == 1);
-            }
+        }
+        Add(menu, "Paste", "Ctrl+V", () => _ = Paste(), FileActions.ClipboardHasFiles());
+        Add(menu, "New folder", "Ctrl+Shift+N", () => _ = NewFolder());
+        if (selected.Count > 0)
+        {
+            AddSeparator(menu);
+            Add(menu, "Properties", "Alt+Enter", ShowProperties, selected.Count == 1);
         }
         Items.ContextMenu = menu;
+    }
+
+    private void ShowMoreMenu()
+    {
+        var menu = NewMenu();
+        if (HasFolder && !_pinnedFolders.Contains(_current!, StringComparer.OrdinalIgnoreCase))
+            Add(menu, $"Pin \u201c{DisplayName(_current!)}\u201d", null, () => Pin(_current!));
+        Add(menu, "Pin another folder\u2026", null, PinFolder);
+        if (_root is not null)
+            Add(menu, $"Unpin \u201c{DisplayName(_root)}\u201d", null, () => Unpin(_root));
+        AddSeparator(menu);
+        Add(menu, _sort == SortOrder.Newest ? "Sort by name" : "Sort newest first", null, ToggleSort, HasFolder);
+        menu.PlacementTarget = MoreButton;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    private ContextMenu PinnedFolderMenu(string folder)
+    {
+        var menu = NewMenu();
+        Add(menu, "Open in File Explorer", null, () => FileActions.Open(folder));
+        Add(menu, "Unpin from shelf", null, () => Unpin(folder));
+        return menu;
+    }
+
+    private ContextMenu NewMenu()
+    {
+        var menu = new ContextMenu { Style = (Style)FindResource("ShelfMenu") };
+        // The menu opens in its own popup; give it the panel's current theme brushes.
+        foreach (var key in Theme.BrushKeys)
+            menu.Resources[key] = FindResource(key);
+        return menu;
     }
 
     private void Add(ContextMenu menu, string header, string? gesture, Action action, bool enabled = true)
@@ -730,8 +975,82 @@ public partial class FileShelfView : UserControl, IPanelContent
         menu.Items.Add(item);
     }
 
+    private void AddIconRow(ContextMenu menu, params (string Glyph, string Tip, Action Action, bool Enabled, bool Danger)[] buttons)
+    {
+        var row = new UniformGrid { Rows = 1 };
+        foreach (var (glyph, tip, action, enabled, danger) in buttons)
+        {
+            var button = new Button
+            {
+                Content = glyph,
+                ToolTip = tip,
+                IsEnabled = enabled,
+                Style = (Style)FindResource("ShelfMenuIconButton"),
+            };
+            if (danger)
+                button.SetResourceReference(ForegroundProperty, "Danger");
+            button.Click += (_, _) =>
+            {
+                menu.IsOpen = false;
+                action();
+            };
+            row.Children.Add(button);
+        }
+        menu.Items.Add(new MenuItem { Header = row, Style = (Style)FindResource("ShelfMenuIconRow") });
+        AddSeparator(menu);
+    }
+
     private void AddSeparator(ContextMenu menu) =>
         menu.Items.Add(new Separator { Style = (Style)FindResource("ShelfMenuSeparator") });
+
+    // ---- Pinning ----
+
+    /// <summary>Asks for a folder with the Windows folder picker and pins it.</summary>
+    private void PinFolder()
+    {
+        var dialog = new OpenFolderDialog { Title = "Pin a folder to the shelf" };
+        if (HasFolder)
+            dialog.InitialDirectory = _current;
+        var panel = Panel;
+        panel?.HoldOpen();
+        bool picked;
+        try
+        {
+            picked = dialog.ShowDialog(panel) == true;
+        }
+        finally
+        {
+            panel?.ReleaseHold(reclaimFocus: true);
+        }
+        if (picked)
+            Pin(Path.TrimEndingDirectorySeparator(dialog.FolderName));
+    }
+
+    private void Pin(string folder)
+    {
+        if (!_pinnedFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)
+            && !SavePins([.. _pinnedFolders, folder]))
+            return;
+        Navigate(folder, folder);
+        ShowMessage($"Pinned {DisplayName(folder)}.");
+    }
+
+    private void Unpin(string folder)
+    {
+        if (SavePins(_pinnedFolders.Where(f => !SamePath(f, folder)).ToList()))
+            ShowMessage($"Unpinned {DisplayName(folder)}. The folder itself is untouched.");
+    }
+
+    private bool SavePins(IReadOnlyList<string> folders)
+    {
+        if (Config.SavePinnedFolders(folders) is string error)
+        {
+            ShowMessage(error);
+            return false;
+        }
+        SetPinnedFolders(folders);
+        return true;
+    }
 
     private static T? FindChild<T>(DependencyObject parent) where T : DependencyObject
     {
@@ -758,7 +1077,7 @@ public partial class FileShelfView : UserControl, IPanelContent
     private void StartWatching()
     {
         StopWatching();
-        if (AtHome)
+        if (!HasFolder)
             return;
         try
         {

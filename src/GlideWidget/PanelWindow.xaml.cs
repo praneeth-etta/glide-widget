@@ -53,6 +53,11 @@ public partial class PanelWindow : Window
         TitleText.Text = title;
         _content = content;
         Body.Content = content;
+        if (content.HasOwnHeader)
+        {
+            TitleText.Visibility = Visibility.Collapsed;
+            Frame.Margin = new Thickness(0);
+        }
         SourceInitialized += (_, _) => SetUpWindow();
         Deactivated += (_, _) => OnDeactivated();
         PreviewKeyDown += OnPreviewKeyDown;
