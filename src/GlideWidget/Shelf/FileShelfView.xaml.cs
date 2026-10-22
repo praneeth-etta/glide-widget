@@ -94,6 +94,7 @@ public partial class FileShelfView : UserControl, IPanelContent
         Items.PreviewMouseLeftButtonDown += OnItemsMouseDown;
         Items.PreviewMouseMove += OnItemsMouseMove;
         Items.PreviewMouseLeftButtonUp += OnItemsMouseUp;
+        Items.PreviewMouseWheel += OnItemsMouseWheel;
         Items.SelectionChanged += (_, _) => UpdateStatus();
         Items.ContextMenuOpening += OnContextMenuOpening;
         // A menu must exist for ContextMenuOpening to fire; the real one is built when it opens.
@@ -578,6 +579,22 @@ public partial class FileShelfView : UserControl, IPanelContent
                 break;
         }
         e.Handled = handled;
+    }
+
+    /// <summary>
+    /// Scrolls in proportion to the wheel or touchpad movement. WPF on its own treats
+    /// every event as a full notch (3 items), so a light touchpad swipe, which sends many
+    /// small events, jumped far too much.
+    /// </summary>
+    private void OnItemsMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (FindChild<ScrollViewer>(Items) is not ScrollViewer viewer)
+            return;
+        // One notch (delta 120) moves the Windows "lines per notch" setting at 16 px a line.
+        var lines = SystemParameters.WheelScrollLines;
+        var pixelsPerNotch = lines > 0 ? lines * 16.0 : viewer.ViewportHeight;
+        viewer.ScrollToVerticalOffset(viewer.VerticalOffset - e.Delta * pixelsPerNotch / 120.0);
+        e.Handled = true;
     }
 
     private void OnItemsMouseDown(object sender, MouseButtonEventArgs e)

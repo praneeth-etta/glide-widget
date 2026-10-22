@@ -11,7 +11,7 @@ internal static class Theme
     /// <summary>Brush keys set by <see cref="Apply"/>; popups copy these from their panel.</summary>
     public static readonly string[] BrushKeys =
     [
-        "PanelForeground", "TextSecondary", "TextTertiary", "InputBackground", "InputBorder", "InputSolid",
+        "PanelBackground", "PanelForeground", "TextSecondary", "TextTertiary", "InputBackground", "InputBorder", "InputSolid",
         "ItemHover", "ItemSelected", "ScrollThumb", "MenuBackground", "MenuBorder", "FocusBorder", "Divider",
         "Sheet", "Accent", "AccentSoft", "OnAccent", "Danger", "DangerSoft", "DangerFill",
         "IslandBackground", "IslandStroke", "IslandChip", "IslandGrip", "IslandTrack",
@@ -32,7 +32,7 @@ internal static class Theme
         return key?.GetValue("AppsUseLightTheme") is int value && value != 0;
     }
 
-    /// <summary>Sets the window's brushes and the Acrylic tint to match the current mode.</summary>
+    /// <summary>Sets the window's brushes and the frame's dark mode to match the current mode.</summary>
     public static void Apply(Window window, IntPtr hwnd)
     {
         var light = IsLight();
@@ -40,6 +40,8 @@ internal static class Theme
         DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
 
         var accent = AccentColor(light);
+        // Solid surfaces (no Acrylic): Windows 11's own base colours.
+        window.Resources["PanelBackground"] = Brush(light ? "#FFF9F9F9" : "#FF202020");
         window.Resources["PanelForeground"] = Brush(light ? "#FF1B1B1B" : "#FFFFFFFF");
         window.Resources["TextSecondary"] = Brush(light ? "#BD000000" : "#CCFFFFFF");
         window.Resources["TextTertiary"] = Brush(light ? "#9E000000" : "#A3FFFFFF");
@@ -49,7 +51,7 @@ internal static class Theme
         window.Resources["ItemHover"] = Brush(light ? "#0A000000" : "#0FFFFFFF");
         window.Resources["ItemSelected"] = Brush(light ? "#12000000" : "#1AFFFFFF");
         window.Resources["ScrollThumb"] = Brush(light ? "#55000000" : "#55FFFFFF");
-        window.Resources["MenuBackground"] = Brush(light ? "#FFF9F9F9" : "#FF2C2C2C");
+        window.Resources["MenuBackground"] = Brush(light ? "#FFFFFFFF" : "#FF2C2C2C");
         window.Resources["MenuBorder"] = Brush(light ? "#1A000000" : "#24FFFFFF");
         window.Resources["FocusBorder"] = Brush(light ? "#66000000" : "#80FFFFFF");
         window.Resources["Divider"] = Brush(light ? "#12000000" : "#14FFFFFF");
@@ -60,8 +62,7 @@ internal static class Theme
         window.Resources["Danger"] = Brush(light ? "#FFC42B1C" : "#FFFF99A4");
         window.Resources["DangerSoft"] = Brush(light ? "#1AC42B1C" : "#24FF99A4");
         window.Resources["DangerFill"] = Brush("#FFC42B1C");
-        // The island has no Acrylic (it's a shaped, transparent window), so it's nearly opaque.
-        window.Resources["IslandBackground"] = Brush(light ? "#F2FAFAFA" : "#EB161616");
+        window.Resources["IslandBackground"] = Brush(light ? "#FFF9F9F9" : "#FF1C1C1C");
         window.Resources["IslandStroke"] = Brush(light ? "#14000000" : "#17FFFFFF");
         window.Resources["IslandChip"] = Brush(light ? "#0F000000" : "#1FFFFFFF");
         window.Resources["IslandGrip"] = Brush(light ? "#38000000" : "#47FFFFFF");

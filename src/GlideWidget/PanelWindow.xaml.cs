@@ -282,18 +282,15 @@ public partial class PanelWindow : Window
         HideFromAltTab(hwnd);
         HideCaptionButtons(hwnd);
 
-        // Acrylic backdrop: WPF paints transparent, DWM fills the whole window with the blur.
-        var source = HwndSource.FromHwnd(hwnd);
-        source.CompositionTarget.BackgroundColor = Colors.Transparent;
-        var margins = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
-        DwmExtendFrameIntoClientArea(hwnd, ref margins);
-        var backdrop = DWMSBT_TRANSIENTWINDOW;
-        var backdropResult = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
+        // Solid background (painted by WPF); no Acrylic. Windows adds the rounded corners
+        // and the shadow because the window keeps a real frame.
+        var backdrop = DWMSBT_NONE;
+        DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
         var corners = DWMWCP_ROUND;
         var cornerResult = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corners, sizeof(int));
-        Log.Info($"panel {Edge} backdrop hr=0x{backdropResult:X8}, corners hr=0x{cornerResult:X8}");
+        Log.Info($"panel {Edge} corners hr=0x{cornerResult:X8}");
 
-        source.AddHook(WndProc);
+        HwndSource.FromHwnd(hwnd).AddHook(WndProc);
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)

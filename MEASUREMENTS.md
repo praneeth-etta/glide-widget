@@ -9,6 +9,34 @@ Times are local (IST). Machine: the user's work laptop, Windows 11 (10.0.26200),
 
 ---
 
+## 2026-10-22 17:21–17:29 · Release · e37ed5f + uncommitted changes (solid panels, island window fitted)
+
+**Changes since the previous run:** no Acrylic (solid `#202020` / `#F9F9F9` panels, solid
+island); the island's window is resized to fit the island (200×18 px when idle instead
+of 700×650 px); the island's drop shadow is removed.
+
+**How:** same as below, `tools/measure-load.ps1` on the Release build, Outlook connected.
+
+| Step | Private | Working set | Threads | Handles | GDI | USER | CPU |
+|---|---|---|---|---|---|---|---|
+| Started (5 s) | 111 MB | 172 MB | 36 | 618 | 68 | 40 | |
+| Island hovered 20× | 193 MB | 262 MB | 34 | 622 | 68 | 41 | ~18% while animating |
+| Island hovered 40× | 200 MB | 269 MB | 31 | 622 | 68 | 41 | |
+| Island hovered 60× | 188 MB | 256 MB | 31 | 621 | 68 | 41 | |
+| Agenda opened 10× | 217 MB | 294 MB | 31 | 650 | 74 | 49 | 17.0% while in use |
+| Shelf opened 10× | 225 MB | 309 MB | 35 | 679 | 74 | 51 | 16.0% while in use |
+| Idle, first 60 s | 225 MB | 308 MB | 31 | 671 | 74 | 49 | 16 ms in 60 s |
+| Idle, next 5 min | 225 MB | 309 MB | 30 | 663 | 74 | 49 | 0 ms in 5 min |
+
+**Findings:**
+- About 20 MB less at every step; ~25% less CPU while the island animates.
+- Idle is now flat zero: 16 ms in the first minute (was 1,422 ms) and 0 ms in 5 minutes.
+- The first island hover still adds ~80 MB, so the window's size was not the main cause.
+  Something is set up the first time the island draws; to find out (next run).
+- Still no leak; handles, GDI and USER objects flat.
+
+---
+
 ## 2026-10-22 16:42–16:51 · Release · fee3c07 (island with Outlook, edge tab)
 
 **How:** `tools/measure-load.ps1` on the Release build: start, hover the island 3×20

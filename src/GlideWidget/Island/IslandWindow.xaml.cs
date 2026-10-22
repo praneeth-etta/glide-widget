@@ -57,6 +57,8 @@ public partial class IslandWindow : Window
     private bool _hovering;
     private bool _agendaOpen;
     private bool _hiddenForFullscreen;
+    private double _centerX;
+    private int _morphId;
     private string _hotkeyText = "";
 
     internal IslandWindow()
@@ -499,10 +501,25 @@ public partial class IslandWindow : Window
         var width = next.DesiredSize.Width + border.Left + border.Right;
         var height = next.DesiredSize.Height + border.Top + border.Bottom;
 
+        // While morphing, the window holds both the old and the new shape (plus the ease's
+        // overshoot); once done it shrinks to fit the new one. The compact notification
+        // also needs room for its countdown bar below.
+        var fitWidth = width;
+        var fitHeight = Math.Max((tab ? 0 : 6) + height, next == CompactView ? Countdown.Margin.Top + Countdown.Height : 0);
+        var id = ++_morphId;
+        FitWindow(Math.Max(fitWidth, Shell.ActualWidth) * 1.06 + 4,
+            Math.Max(fitHeight, Shell.Margin.Top + Shell.ActualHeight) * 1.06 + 4);
+
         var grow = new BackEase { Amplitude = 0.2, EasingMode = EasingMode.EaseOut };
         var duration = TimeSpan.FromMilliseconds(320 * PanelWindow.SlowMotion);
+        var heightAnimation = new DoubleAnimation(height, duration) { EasingFunction = grow };
+        heightAnimation.Completed += (_, _) =>
+        {
+            if (id == _morphId)
+                FitWindow(fitWidth, fitHeight);
+        };
         Shell.BeginAnimation(WidthProperty, new DoubleAnimation(width, duration) { EasingFunction = grow });
-        Shell.BeginAnimation(HeightProperty, new DoubleAnimation(height, duration) { EasingFunction = grow });
+        Shell.BeginAnimation(HeightProperty, heightAnimation);
 
         if (previous == next)
             return;
@@ -523,6 +540,18 @@ public partial class IslandWindow : Window
     }
 
     private bool IsTab(FrameworkElement view) => view == IdleView || view == PendingView;
+
+    /// <summary>Resizes the window around the island, keeping it centred. Never smaller than the edge strip.</summary>
+    private void FitWindow(double width, double height)
+    {
+        width = Math.Ceiling(Math.Max(width, EdgeHit.Width));
+        height = Math.Ceiling(Math.Max(height, EdgeHit.Height));
+        if (Width == width && Height == height)
+            return;
+        Width = width;
+        Height = height;
+        Left = _centerX - width / 2;
+    }
 
     /// <summary>
     /// Pills are fully rounded and taller cards get a fixed radius. The edge tab has square
@@ -608,8 +637,9 @@ public partial class IslandWindow : Window
 
         // Top centre of the primary monitor's work area.
         var (area, scale) = Monitors.Primary();
-        Left = (area.Left + (area.Right - area.Left) / 2.0) / scale - Width / 2;
+        _centerX = (area.Left + (area.Right - area.Left) / 2.0) / scale;
         Top = area.Top / scale;
+        Left = _centerX - Width / 2;
 
         _foregroundHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero,
             _foregroundChanged, 0, 0, WINEVENT_OUTOFCONTEXT);

@@ -4,10 +4,10 @@
         ResizeMode="NoResize"
         Topmost="True"
         ShowInTaskbar="False"
-        Background="Transparent"
+        Background="{DynamicResource PanelBackground}"
         Foreground="{DynamicResource PanelForeground}"
         FontFamily="Segoe UI Variable Text, Segoe UI">
-    <!-- Keep a real window frame (Acrylic needs one) but hide it entirely. -->
+    <!-- Keep a real window frame (it gives Windows' rounded corners and shadow) but hide it. -->
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="0"
                       GlassFrameThickness="-1"
@@ -16,6 +16,7 @@
     </WindowChrome.WindowChrome>
     <Window.Resources>
         <!-- Replaced at runtime by Theme.Apply to follow light/dark mode. -->
+        <SolidColorBrush x:Key="PanelBackground" Color="#202020" />
         <SolidColorBrush x:Key="PanelForeground" Color="White" />
         <SolidColorBrush x:Key="InputBackground" Color="#0FFFFFFF" />
         <SolidColorBrush x:Key="InputBorder" Color="#18FFFFFF" />

@@ -2,8 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Island"
-        Width="560"
-        Height="520"
+        Width="160"
+        Height="14"
         AllowsTransparency="True"
         Background="Transparent"
         FontFamily="Segoe UI Variable Text, Segoe UI"
@@ -14,7 +14,9 @@
         ShowInTaskbar="False"
         Topmost="True"
         WindowStyle="None">
-    <!-- Fully transparent pixels let clicks through, so only the island shape is clickable. -->
+    <!-- Fully transparent pixels let clicks through, so only the island shape is clickable.
+         The window is resized to fit the island: a transparent window is drawn on the CPU,
+         so its cost grows with its size. -->
     <Window.Resources>
         <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
@@ -78,9 +80,6 @@
                 BorderBrush="{DynamicResource IslandStroke}"
                 BorderThickness="1,0,1,1"
                 CornerRadius="0,0,6,6">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="14" Opacity="0.35" ShadowDepth="3" Direction="270" />
-            </Border.Effect>
             <Grid x:Name="Views">
                 <!-- Idle: a thin tab flush with the top edge of the screen. -->
                 <Border x:Name="IdleView" Width="118" Height="5" Background="Transparent" Cursor="Hand" />

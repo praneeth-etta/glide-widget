@@ -445,6 +445,7 @@
                      TextSearch.TextPath="Name"
                      VirtualizingPanel.IsVirtualizing="True"
                      VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                     VirtualizingPanel.ScrollUnit="Pixel"
                      VirtualizingPanel.VirtualizationMode="Recycling">
                 <ListBox.GroupStyle>
                     <GroupStyle>
