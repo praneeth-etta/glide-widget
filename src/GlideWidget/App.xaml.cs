@@ -28,6 +28,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
         Log.Init();
+        Log.Memory("at start");
         DispatcherUnhandledException += (_, args) => Log.Error("unhandled UI exception", args.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
             Log.Error("unhandled exception", args.ExceptionObject as Exception);
@@ -64,7 +65,7 @@ public partial class App : Application
         _tray.ExitRequested += RequestExit;
 
         ApplyConfig(reload: false);
-        Log.Info("ready");
+        Log.Memory("when ready");
     }
 
     /// <summary>

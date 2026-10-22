@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 
 namespace GlideWidget;
@@ -37,6 +38,18 @@ internal static class Log
 
     public static void Error(string message, Exception? ex = null) =>
         Write("ERROR", ex is null ? message : $"{message}: {ex}");
+
+    /// <summary>Logs process memory and how long ago the process started.</summary>
+    public static void Memory(string when)
+    {
+        using var process = Process.GetCurrentProcess();
+        var uptime = DateTime.Now - process.StartTime;
+        Info($"memory {when}: private {Mb(process.PrivateMemorySize64)}, working set {Mb(process.WorkingSet64)}, " +
+             $"GC heap {Mb(GC.GetTotalMemory(forceFullCollection: false))}, threads {process.Threads.Count}, " +
+             $"uptime {uptime.TotalMilliseconds:0} ms");
+    }
+
+    private static string Mb(long bytes) => $"{bytes / (1024.0 * 1024):0.0} MB";
 
     private static void Write(string level, string message)
     {

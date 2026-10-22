@@ -162,6 +162,7 @@ public partial class PanelWindow : Window
             Hide();
             ShowActivated = true;
             Log.Info($"panel {Edge} prewarmed in {stopwatch.ElapsedMilliseconds} ms");
+            Log.Memory($"after {Edge} prewarm");
         }
     }
 
@@ -214,6 +215,7 @@ public partial class PanelWindow : Window
                     return;
                 Hide();
                 Log.Info($"panel {Edge} hidden");
+                Log.Memory($"after {Edge} closed");
             }));
     }
 
