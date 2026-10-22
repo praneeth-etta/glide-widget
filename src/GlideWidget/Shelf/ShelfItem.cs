@@ -9,6 +9,7 @@ internal sealed class ShelfItem : INotifyPropertyChanged
 {
     private ImageSource? _icon;
     private bool _iconRequested;
+    private bool _isRenaming;
 
     public required string Name { get; init; }
     public required string FullPath { get; init; }
@@ -20,6 +21,17 @@ internal sealed class ShelfItem : INotifyPropertyChanged
     public static int IconPixels { get; set; } = 20;
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>True while the name is being edited in place.</summary>
+    public bool IsRenaming
+    {
+        get => _isRenaming;
+        set
+        {
+            _isRenaming = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsRenaming)));
+        }
+    }
 
     // Read by the item template, so only items scrolled into view load an icon.
     public ImageSource? Icon

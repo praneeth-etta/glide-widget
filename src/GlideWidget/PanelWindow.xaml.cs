@@ -27,7 +27,7 @@ public partial class PanelWindow : Window
     private Settings? _settings;
     private bool _isOpen;
     private bool _destroying;
-    private bool _dragging;
+    private bool _holding;
     private DateTime _dropGraceUntil;
 
     // Drop targets often bring themselves to the front just after a drop lands.
@@ -71,23 +71,30 @@ public partial class PanelWindow : Window
         _content.Configure(panel, settings);
     }
 
-    /// <summary>Keeps the panel open while content drags something out of it.</summary>
-    internal void BeginDrag() => _dragging = true;
+    /// <summary>The panel's window handle, for owning shell dialogs.</summary>
+    internal IntPtr Handle => _hwnd;
 
     /// <summary>
-    /// After a successful drop the panel takes focus back from the drop target, so the
-    /// next file can be dragged straight away. After a cancelled drag it behaves as usual.
+    /// Keeps the panel open while content does something that can take focus away:
+    /// dragging a file out, or a shell file operation showing its dialogs.
     /// </summary>
-    internal void EndDrag(bool dropped)
+    internal void HoldOpen() => _holding = true;
+
+    /// <summary>
+    /// Ends <see cref="HoldOpen"/>. With <paramref name="reclaimFocus"/> (e.g. after a drop
+    /// landed) the panel takes focus back so the user can carry on; otherwise it closes
+    /// if focus has moved elsewhere.
+    /// </summary>
+    internal void ReleaseHold(bool reclaimFocus)
     {
-        _dragging = false;
+        _holding = false;
         if (!_isOpen)
             return;
-        if (dropped)
+        if (reclaimFocus)
         {
             _dropGraceUntil = DateTime.UtcNow + DropGrace;
             if (!IsActive)
-                Reclaim("drop");
+                Reclaim("hold released");
         }
         else if (!IsActive)
         {
@@ -97,8 +104,8 @@ public partial class PanelWindow : Window
 
     private void OnDeactivated()
     {
-        // The drop target is taking focus; that isn't the user clicking away.
-        if (_dragging)
+        // A drop target or shell dialog is taking focus; that isn't the user clicking away.
+        if (_holding)
             return;
         if (DateTime.UtcNow < _dropGraceUntil)
         {

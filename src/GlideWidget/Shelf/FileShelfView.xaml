@@ -54,6 +54,69 @@
             </Setter>
         </Style>
 
+        <!-- Right-click menu. Brushes are copied into the menu's own resources when it opens. -->
+        <Style x:Key="ShelfMenu" TargetType="ContextMenu">
+            <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
+            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="HasDropShadow" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Margin="0,0,8,8"
+                                Padding="4"
+                                Background="{DynamicResource MenuBackground}"
+                                BorderBrush="{DynamicResource MenuBorder}"
+                                BorderThickness="1"
+                                CornerRadius="8">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="12" Opacity="0.3" ShadowDepth="3" />
+                            </Border.Effect>
+                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ShelfMenuItem" TargetType="MenuItem">
+            <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="Bg" MinWidth="200" Padding="10,6" Background="Transparent" CornerRadius="4">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" />
+                                <TextBlock Grid.Column="1" Margin="24,0,0,0" Opacity="0.6" Text="{TemplateBinding InputGestureText}" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource ItemHover}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ShelfMenuSeparator" TargetType="Separator">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1" Margin="4,4" Background="{DynamicResource MenuBorder}" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="ShelfItemStyle" TargetType="ListBoxItem">
             <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -125,12 +188,29 @@
         <TextBlock x:Name="StatusText"
                    DockPanel.Dock="Bottom"
                    Margin="2,8,0,0"
-                   Opacity="0.6" />
+                   Opacity="0.6"
+                   TextTrimming="CharacterEllipsis" />
+
+        <!-- Asks before acting on many items at once. Enter confirms, Esc cancels. -->
+        <Border x:Name="ConfirmBar"
+                DockPanel.Dock="Bottom"
+                Margin="0,8,0,0"
+                Padding="10,6"
+                Background="{DynamicResource ItemSelected}"
+                CornerRadius="6"
+                Visibility="Collapsed">
+            <DockPanel>
+                <Button x:Name="ConfirmCancel" DockPanel.Dock="Right" Content="Cancel" Style="{StaticResource FlatButton}" />
+                <Button x:Name="ConfirmOk" DockPanel.Dock="Right" Margin="0,0,4,0" FontWeight="SemiBold" Style="{StaticResource FlatButton}" />
+                <TextBlock x:Name="ConfirmText" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </DockPanel>
+        </Border>
 
         <ListBox x:Name="Items"
                  Margin="0,8,0,0"
                  Background="Transparent"
                  BorderThickness="0"
+                 FocusVisualStyle="{x:Null}"
                  ItemContainerStyle="{StaticResource ShelfItemStyle}"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  SelectionMode="Extended"
@@ -150,10 +230,29 @@
                                    VerticalAlignment="Center"
                                    Opacity="0.6"
                                    Text="{Binding Detail}" />
-                        <TextBlock VerticalAlignment="Center"
-                                   Text="{Binding Name}"
-                                   TextTrimming="CharacterEllipsis" />
+                        <Grid>
+                            <TextBlock x:Name="NameText"
+                                       VerticalAlignment="Center"
+                                       Text="{Binding Name}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBox x:Name="RenameBox"
+                                     Margin="-3,-2,0,-2"
+                                     Padding="2,1"
+                                     Background="{DynamicResource InputBackground}"
+                                     BorderBrush="{DynamicResource FocusBorder}"
+                                     CaretBrush="{DynamicResource PanelForeground}"
+                                     Foreground="{DynamicResource PanelForeground}"
+                                     KeyDown="OnRenameKeyDown"
+                                     LostKeyboardFocus="OnRenameLostFocus"
+                                     Visibility="Collapsed" />
+                        </Grid>
                     </DockPanel>
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                            <Setter TargetName="NameText" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="RenameBox" Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>

@@ -10,14 +10,18 @@ using System.Windows.Threading;
 namespace GlideWidget.Shelf;
 
 /// <summary>
-/// Browses the user's pinned folders. Never navigates above a pinned folder, and
-/// watches the current folder for changes only while the panel is open.
+/// Browses the user's pinned folders and acts on their files. Never navigates above a
+/// pinned folder, and watches the current folder for changes only while the panel is open.
 /// </summary>
 public partial class FileShelfView : UserControl, IPanelContent
 {
     private const double IconSize = 20;
 
+    // Opening more files than this at once asks first.
+    private const int OpenWithoutAsking = 5;
+
     private readonly DispatcherTimer _refreshTimer;
+    private readonly DispatcherTimer _messageTimer;
     private IReadOnlyList<string> _pinnedFolders = [];
     private bool _showHidden;
     private bool _isOpen;
@@ -30,6 +34,12 @@ public partial class FileShelfView : UserControl, IPanelContent
     private bool _deferredSelect;
     private FileSystemWatcher? _watcher;
 
+    // The item whose name is being edited, the action waiting for confirmation,
+    // and a message shown in the status line for a few seconds.
+    private ShelfItem? _renaming;
+    private Func<Task>? _pendingAction;
+    private string? _message;
+
     // Null while showing the pinned folders.
     private string? _root;
     private string? _current;
@@ -38,8 +48,18 @@ public partial class FileShelfView : UserControl, IPanelContent
     {
         InitializeComponent();
         _refreshTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background,
-            (_, _) => { _refreshTimer!.Stop(); Reload(); }, Dispatcher);
+            (_, _) =>
+            {
+                // Re-listing would throw away a name being typed; wait for the rename to finish.
+                if (_renaming is not null)
+                    return;
+                _refreshTimer!.Stop();
+                _ = Reload();
+            }, Dispatcher);
         _refreshTimer.Stop();
+        _messageTimer = new DispatcherTimer(TimeSpan.FromSeconds(4), DispatcherPriority.Background,
+            (_, _) => { _messageTimer!.Stop(); _message = null; UpdateStatus(); }, Dispatcher);
+        _messageTimer.Stop();
 
         BackButton.Click += (_, _) => GoUp();
         SearchBox.TextChanged += (_, _) => OnFilterChanged();
@@ -50,6 +70,11 @@ public partial class FileShelfView : UserControl, IPanelContent
         Items.PreviewMouseMove += OnItemsMouseMove;
         Items.PreviewMouseLeftButtonUp += OnItemsMouseUp;
         Items.SelectionChanged += (_, _) => UpdateStatus();
+        Items.ContextMenuOpening += OnContextMenuOpening;
+        // A menu must exist for ContextMenuOpening to fire; the real one is built when it opens.
+        Items.ContextMenu = new ContextMenu();
+        ConfirmOk.Click += async (_, _) => await Confirm();
+        ConfirmCancel.Click += (_, _) => CancelConfirm();
         ShowHome();
     }
 
@@ -63,14 +88,14 @@ public partial class FileShelfView : UserControl, IPanelContent
         if (_root is not null && !_pinnedFolders.Contains(_root, StringComparer.OrdinalIgnoreCase))
             ShowHome();
         else
-            Reload();
+            _ = Reload();
     }
 
     void IPanelContent.Opened()
     {
         _isOpen = true;
         ShelfItem.IconPixels = (int)Math.Round(IconSize * VisualTreeHelper.GetDpi(this).DpiScaleX);
-        Reload();
+        _ = Reload();
         StartWatching();
         SearchBox.Focus();
         SearchBox.SelectAll();
@@ -79,21 +104,38 @@ public partial class FileShelfView : UserControl, IPanelContent
     void IPanelContent.Closed()
     {
         _isOpen = false;
+        CancelConfirm();
         StopWatching();
     }
 
+    // Esc backs out of whatever is in progress before it closes the panel.
     bool IPanelContent.HandleEscape()
     {
+        if (_renaming is not null)
+        {
+            CancelRename();
+            return true;
+        }
+        if (_pendingAction is not null)
+        {
+            CancelConfirm();
+            return true;
+        }
         if (SearchBox.Text.Length == 0)
             return false;
         SearchBox.Clear();
         return true;
     }
 
+    private PanelWindow? Panel => Window.GetWindow(this) as PanelWindow;
+
+    private List<ShelfItem> SelectedItems() => Items.SelectedItems.Cast<ShelfItem>().ToList();
+
     private void ShowHome(string? select = null)
     {
         _root = null;
         _current = null;
+        CancelConfirm();
         StopWatching();
         SearchBox.Clear();
         Show(_pinnedFolders.Select(path => new ShelfItem
@@ -109,8 +151,9 @@ public partial class FileShelfView : UserControl, IPanelContent
     {
         _root = root;
         _current = folder;
+        CancelConfirm();
         SearchBox.Clear();
-        Reload(select is null ? null : [select]);
+        _ = Reload(select is null ? null : [select]);
         if (_isOpen)
             StartWatching();
         Log.Info($"shelf browsing {folder}");
@@ -133,11 +176,12 @@ public partial class FileShelfView : UserControl, IPanelContent
             Navigate(item.FullPath, item.FullPath);
         else if (item.IsFolder)
             Navigate(_root!, item.FullPath);
-        // Opening files comes with the file actions (milestone 8).
+        else
+            OpenFiles([item]);
     }
 
     /// <summary>Re-lists the current folder in the background, keeping the selection.</summary>
-    private async void Reload(IReadOnlyCollection<string>? select = null)
+    private async Task Reload(IReadOnlyCollection<string>? select = null)
     {
         if (AtHome)
         {
@@ -230,6 +274,11 @@ public partial class FileShelfView : UserControl, IPanelContent
 
     private void UpdateStatus()
     {
+        if (_message is not null)
+        {
+            StatusText.Text = _message;
+            return;
+        }
         var count = _view?.Count ?? 0;
         var noun = AtHome ? (count == 1 ? "pinned folder" : "pinned folders") : (count == 1 ? "item" : "items");
         var text = Items.SelectedItems.Count > 1 ? $"{Items.SelectedItems.Count} of {count} {noun} selected" : $"{count} {noun}";
@@ -250,8 +299,16 @@ public partial class FileShelfView : UserControl, IPanelContent
                 FocusSelectedItem();
                 e.Handled = true;
                 break;
+            case Key.Enter when _pendingAction is not null:
+                _ = Confirm();
+                e.Handled = true;
+                break;
             case Key.Enter when Items.Items.Count > 0:
                 Open((ShelfItem)(Items.SelectedItem ?? Items.Items[0]));
+                e.Handled = true;
+                break;
+            case Key.N when Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift):
+                _ = NewFolder();
                 e.Handled = true;
                 break;
             case Key.Back when SearchBox.Text.Length == 0:
@@ -263,21 +320,52 @@ public partial class FileShelfView : UserControl, IPanelContent
 
     private void OnItemsKeyDown(object sender, KeyEventArgs e)
     {
+        // Keys typed into the rename box are its own.
+        if (e.OriginalSource is TextBox)
+            return;
+
+        var modifiers = Keyboard.Modifiers;
+        var handled = true;
         switch (e.Key)
         {
-            case Key.Enter when Items.SelectedItem is ShelfItem item:
-                Open(item);
-                e.Handled = true;
+            case Key.Enter when _pendingAction is not null:
+                _ = Confirm();
+                break;
+            case Key.Enter:
+                OpenSelection();
                 break;
             case Key.Back:
                 GoUp();
-                e.Handled = true;
                 break;
-            case Key.Up when Items.SelectedIndex == 0 && Keyboard.Modifiers == ModifierKeys.None:
+            case Key.Up when Items.SelectedIndex == 0 && modifiers == ModifierKeys.None:
                 SearchBox.Focus();
-                e.Handled = true;
+                break;
+            case Key.Delete when modifiers == ModifierKeys.None:
+                DeleteSelection();
+                break;
+            case Key.F2:
+                BeginRename();
+                break;
+            case Key.C when modifiers == ModifierKeys.Control:
+                CopySelection(cut: false);
+                break;
+            case Key.X when modifiers == ModifierKeys.Control:
+                CopySelection(cut: true);
+                break;
+            case Key.V when modifiers == ModifierKeys.Control:
+                _ = Paste();
+                break;
+            case Key.N when modifiers == (ModifierKeys.Control | ModifierKeys.Shift):
+                _ = NewFolder();
+                break;
+            case Key.System when e.SystemKey == Key.Enter:
+                ShowProperties();
+                break;
+            default:
+                handled = false;
                 break;
         }
+        e.Handled = handled;
     }
 
     private void OnItemsMouseDown(object sender, MouseButtonEventArgs e)
@@ -337,10 +425,10 @@ public partial class FileShelfView : UserControl, IPanelContent
     {
         var items = Items.SelectedItems.Contains(pressed) ? Items.SelectedItems.Cast<ShelfItem>().ToList() : [pressed];
         var paths = items.Select(i => i.FullPath).ToArray();
-        var panel = Window.GetWindow(this) as PanelWindow;
+        var panel = Panel;
 
         Log.Info($"shelf drag started: {paths.Length} item(s) from {_current}");
-        panel?.BeginDrag();
+        panel?.HoldOpen();
         var result = DragDropEffects.None;
         try
         {
@@ -352,15 +440,310 @@ public partial class FileShelfView : UserControl, IPanelContent
         }
         finally
         {
-            panel?.EndDrag(dropped: result != DragDropEffects.None);
+            // After a drop, take focus back from the drop target so the next file can follow.
+            panel?.ReleaseHold(reclaimFocus: result != DragDropEffects.None);
         }
         Log.Info($"shelf drag ended: {(result == DragDropEffects.None ? "cancelled or refused" : result.ToString())}");
     }
 
     private void OnItemsDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (!AtHome && ItemUnderMouse(e) is ShelfItem item)
+        if (!AtHome && _renaming is null && ItemUnderMouse(e) is ShelfItem item)
             Open(item);
+    }
+
+    // ---- File actions ----
+
+    private void OpenSelection()
+    {
+        var selected = SelectedItems();
+        if (selected.Count == 1)
+        {
+            Open(selected[0]);
+            return;
+        }
+        var files = selected.Where(i => !i.IsFolder).ToList();
+        if (files.Count > OpenWithoutAsking)
+            AskFirst($"Open {files.Count} files?", "Open", () => { OpenFiles(files); return Task.CompletedTask; });
+        else
+            OpenFiles(files);
+    }
+
+    private void OpenFiles(IReadOnlyList<ShelfItem> files)
+    {
+        foreach (var file in files)
+        {
+            if (FileActions.Open(file.FullPath) is string error)
+            {
+                ShowMessage(error);
+                break;
+            }
+        }
+    }
+
+    private void DeleteSelection()
+    {
+        if (AtHome)
+            return;
+        var selected = SelectedItems();
+        if (selected.Count == 1)
+            _ = Recycle(selected);
+        else if (selected.Count > 1)
+            AskFirst($"Move {selected.Count} items to the Recycle Bin?", "Delete", () => Recycle(selected));
+    }
+
+    private async Task Recycle(IReadOnlyList<ShelfItem> items)
+    {
+        // Select whatever follows the deleted items, as Explorer does.
+        var visible = _view!.Cast<ShelfItem>().ToList();
+        var after = visible.Skip(items.Max(i => visible.IndexOf(i)) + 1).FirstOrDefault(i => !items.Contains(i))
+            ?? visible.LastOrDefault(i => !items.Contains(i));
+
+        var panel = Panel;
+        panel?.HoldOpen();
+        try
+        {
+            if (!await FileActions.RecycleAsync(panel?.Handle ?? IntPtr.Zero, items.Select(i => i.FullPath).ToList()))
+                ShowMessage("Some items weren't deleted.");
+        }
+        finally
+        {
+            panel?.ReleaseHold(reclaimFocus: true);
+        }
+        await Reload(after is null ? [] : [after.FullPath]);
+        FocusSelectedItem();
+    }
+
+    private void CopySelection(bool cut)
+    {
+        if (AtHome)
+            return;
+        var selected = SelectedItems();
+        if (selected.Count == 0)
+            return;
+        var error = FileActions.CopyToClipboard(selected.Select(i => i.FullPath).ToList(), cut);
+        var noun = selected.Count == 1 ? selected[0].Name : $"{selected.Count} items";
+        ShowMessage(error ?? $"{(cut ? "Cut" : "Copied")} {noun}. Paste with Ctrl+V here or in Explorer.");
+    }
+
+    private async Task Paste()
+    {
+        if (AtHome)
+            return;
+        var panel = Panel;
+        panel?.HoldOpen();
+        try
+        {
+            if (await FileActions.PasteAsync(panel?.Handle ?? IntPtr.Zero, _current!) is string error)
+                ShowMessage(error);
+        }
+        finally
+        {
+            panel?.ReleaseHold(reclaimFocus: true);
+        }
+        await Reload();
+    }
+
+    private async Task NewFolder()
+    {
+        if (AtHome)
+            return;
+        string path;
+        try
+        {
+            path = FileActions.NewFolder(_current!);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ShowMessage($"Couldn't create a folder: {ex.Message}");
+            return;
+        }
+        SearchBox.Clear();
+        await Reload([path]);
+        BeginRename();
+    }
+
+    private void ShowProperties()
+    {
+        if (Items.SelectedItem is ShelfItem item)
+            FileActions.ShowProperties(Panel?.Handle ?? IntPtr.Zero, item.FullPath);
+    }
+
+    // ---- Rename in place ----
+
+    private void BeginRename()
+    {
+        if (AtHome || Items.SelectedItems.Count != 1 || Items.SelectedItem is not ShelfItem item)
+            return;
+        CancelConfirm();
+        Items.ScrollIntoView(item);
+        Items.UpdateLayout();
+        if (Items.ItemContainerGenerator.ContainerFromItem(item) is not ListBoxItem container)
+            return;
+
+        _renaming = item;
+        item.IsRenaming = true;
+        container.UpdateLayout();
+        if (FindChild<TextBox>(container) is not TextBox box)
+            return;
+        box.Text = item.Name;
+        box.Focus();
+        // Like Explorer, select the name but not the extension.
+        var extension = item.IsFolder ? "" : Path.GetExtension(item.Name);
+        box.Select(0, item.Name.Length - extension.Length);
+    }
+
+    private void OnRenameKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            _ = CommitRename((TextBox)sender);
+        }
+    }
+
+    // Clicking elsewhere keeps the new name, as in Explorer.
+    private void OnRenameLostFocus(object sender, KeyboardFocusChangedEventArgs e) => _ = CommitRename((TextBox)sender);
+
+    private async Task CommitRename(TextBox box)
+    {
+        if (_renaming is not ShelfItem item)
+            return;
+        _renaming = null;
+        item.IsRenaming = false;
+
+        var error = FileActions.Rename(item.FullPath, box.Text);
+        if (error is not null)
+            ShowMessage(error);
+        var newPath = error is null && box.Text.Trim().Length > 0
+            ? Path.Combine(Path.GetDirectoryName(item.FullPath)!, box.Text.Trim())
+            : item.FullPath;
+        await Reload([newPath]);
+        FocusSelectedItem();
+    }
+
+    private void CancelRename()
+    {
+        if (_renaming is not ShelfItem item)
+            return;
+        _renaming = null;
+        item.IsRenaming = false;
+        FocusSelectedItem();
+    }
+
+    // ---- Confirmation and messages ----
+
+    /// <summary>Shows a question above the status line; Enter or the button runs the action.</summary>
+    private void AskFirst(string question, string actionLabel, Func<Task> action)
+    {
+        _pendingAction = action;
+        ConfirmText.Text = question;
+        ConfirmOk.Content = actionLabel;
+        ConfirmBar.Visibility = Visibility.Visible;
+    }
+
+    private async Task Confirm()
+    {
+        var action = _pendingAction;
+        CancelConfirm();
+        if (action is not null)
+            await action();
+    }
+
+    private void CancelConfirm()
+    {
+        _pendingAction = null;
+        ConfirmBar.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowMessage(string message)
+    {
+        _message = message;
+        UpdateStatus();
+        _messageTimer.Stop();
+        _messageTimer.Start();
+    }
+
+    // ---- Right-click menu ----
+
+    private void OnContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        // Right-clicking empty space acts on the folder itself, not the old selection.
+        var fromKeyboard = e.CursorLeft < 0;
+        if (!fromKeyboard && ItemsControl.ContainerFromElement(Items, (DependencyObject)e.OriginalSource) is null)
+            Items.SelectedItems.Clear();
+
+        var selected = SelectedItems();
+        var menu = new ContextMenu { Style = (Style)FindResource("ShelfMenu") };
+        // The menu opens in its own popup; give it the panel's current theme brushes.
+        foreach (var key in new[] { "PanelForeground", "ItemHover", "MenuBackground", "MenuBorder" })
+            menu.Resources[key] = FindResource(key);
+
+        if (AtHome)
+        {
+            if (selected.Count != 1)
+            {
+                e.Handled = true;
+                return;
+            }
+            Add(menu, "Open", "Enter", () => Open(selected[0]));
+            Add(menu, "Show in Explorer", null, () => FileActions.ShowInExplorer(selected[0].FullPath));
+        }
+        else
+        {
+            if (selected.Count > 0)
+            {
+                Add(menu, "Open", "Enter", OpenSelection);
+                Add(menu, "Show in Explorer", null, () => FileActions.ShowInExplorer(selected[0].FullPath));
+                AddSeparator(menu);
+                Add(menu, "Cut", "Ctrl+X", () => CopySelection(cut: true));
+                Add(menu, "Copy", "Ctrl+C", () => CopySelection(cut: false));
+            }
+            Add(menu, "Paste", "Ctrl+V", () => _ = Paste(), FileActions.ClipboardHasFiles());
+            if (selected.Count > 0)
+            {
+                AddSeparator(menu);
+                Add(menu, "Rename", "F2", BeginRename, selected.Count == 1);
+                Add(menu, "Delete", "Del", DeleteSelection);
+            }
+            AddSeparator(menu);
+            Add(menu, "New folder", "Ctrl+Shift+N", () => _ = NewFolder());
+            if (selected.Count > 0)
+            {
+                AddSeparator(menu);
+                Add(menu, "Properties", "Alt+Enter", ShowProperties, selected.Count == 1);
+            }
+        }
+        Items.ContextMenu = menu;
+    }
+
+    private void Add(ContextMenu menu, string header, string? gesture, Action action, bool enabled = true)
+    {
+        var item = new MenuItem
+        {
+            Header = header,
+            InputGestureText = gesture ?? "",
+            IsEnabled = enabled,
+            Style = (Style)FindResource("ShelfMenuItem"),
+        };
+        item.Click += (_, _) => action();
+        menu.Items.Add(item);
+    }
+
+    private void AddSeparator(ContextMenu menu) =>
+        menu.Items.Add(new Separator { Style = (Style)FindResource("ShelfMenuSeparator") });
+
+    private static T? FindChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match)
+                return match;
+            if (FindChild<T>(child) is T nested)
+                return nested;
+        }
+        return null;
     }
 
     private ShelfItem? ItemUnderMouse(MouseEventArgs e) =>
