@@ -15,9 +15,11 @@ public partial class App : Application
     private Hotkeys? _hotkeys;
     private readonly Dictionary<PanelEdge, PanelWindow> _panels = new();
 
+    // The top panel is the island; the side panels are glide-in PanelWindows.
+    private Island.IslandWindow? _island;
+
     private static readonly Dictionary<PanelEdge, string> PanelTitles = new()
     {
-        [PanelEdge.Top] = "Top panel",
         [PanelEdge.Left] = "File shelf",
         [PanelEdge.Right] = "Right panel",
     };
@@ -29,6 +31,8 @@ public partial class App : Application
         base.OnStartup(e);
         Log.Init();
         Log.Memory("at start");
+        if (e.Args.Contains("--autostart"))
+            Log.Info("started by Windows at sign-in");
         DispatcherUnhandledException += (_, args) => Log.Error("unhandled UI exception", args.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
             Log.Error("unhandled exception", args.ExceptionObject as Exception);
@@ -63,8 +67,23 @@ public partial class App : Application
         _tray.OpenConfigRequested += OpenConfig;
         _tray.ReloadConfigRequested += () => ApplyConfig(reload: true);
         _tray.ExitRequested += RequestExit;
+        _tray.SampleNotificationRequested += () => _island?.ShowNotification(Island.SampleData.NextNotification());
+        _tray.SampleMeetingRequested += () => _island?.SetMeetings(Island.SampleData.Meetings(soonMinutes: 4));
 
         ApplyConfig(reload: false);
+
+        // --island-demo: a sample meeting soon and a notification shortly after start.
+        if (e.Args.Contains("--island-demo") && _island is not null)
+        {
+            _island.SetMeetings(Island.SampleData.Meetings(soonMinutes: 4));
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                _island?.ShowNotification(Island.SampleData.NextNotification());
+            };
+            timer.Start();
+        }
         Log.Memory("when ready");
     }
 
@@ -83,6 +102,12 @@ public partial class App : Application
 
         foreach (var panelSettings in settings.Panels)
         {
+            if (panelSettings.Edge == PanelEdge.Top)
+            {
+                ConfigureIsland(panelSettings, unavailable);
+                continue;
+            }
+
             _panels.TryGetValue(panelSettings.Edge, out var panel);
             if (!panelSettings.Enabled)
             {
@@ -119,7 +144,31 @@ public partial class App : Application
             _tray!.ShowInfo("Config reloaded", "Settings applied.");
     }
 
-    // The file shelf lives in the left panel; the others get their widgets later.
+    private void ConfigureIsland(PanelSettings panelSettings, List<string> unavailable)
+    {
+        if (!panelSettings.Enabled)
+        {
+            if (_island is not null)
+            {
+                _island.Destroy();
+                _island = null;
+                Log.Info("island disabled");
+            }
+            return;
+        }
+        if (_island is null)
+        {
+            _island = new Island.IslandWindow();
+            // Sample meetings until the Outlook source exists (milestone 13c).
+            _island.SetMeetings(Island.SampleData.Meetings());
+        }
+        _island.Configure(panelSettings);
+        var hotkey = panelSettings.Hotkey;
+        if (!_hotkeys!.Register(hotkey.Text, hotkey.Modifiers, hotkey.VirtualKey, _island.ToggleAgenda))
+            unavailable.Add(hotkey.Text);
+    }
+
+    // The file shelf lives in the left panel; the right one gets its widget later.
     private static IPanelContent CreateContent(PanelEdge edge) =>
         edge == PanelEdge.Left ? new Shelf.FileShelfView() : new PlaceholderView();
 

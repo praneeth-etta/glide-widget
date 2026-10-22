@@ -14,6 +14,7 @@ internal static class Theme
         "PanelForeground", "TextSecondary", "TextTertiary", "InputBackground", "InputBorder", "InputSolid",
         "ItemHover", "ItemSelected", "ScrollThumb", "MenuBackground", "MenuBorder", "FocusBorder", "Divider",
         "Sheet", "Accent", "AccentSoft", "OnAccent", "Danger", "DangerSoft", "DangerFill",
+        "IslandBackground", "IslandStroke", "IslandChip", "IslandGrip", "IslandTrack",
     ];
 
     public static ThemeMode Mode { get; set; } = ThemeMode.System;
@@ -59,6 +60,12 @@ internal static class Theme
         window.Resources["Danger"] = Brush(light ? "#FFC42B1C" : "#FFFF99A4");
         window.Resources["DangerSoft"] = Brush(light ? "#1AC42B1C" : "#24FF99A4");
         window.Resources["DangerFill"] = Brush("#FFC42B1C");
+        // The island has no Acrylic (it's a shaped, transparent window), so it's nearly opaque.
+        window.Resources["IslandBackground"] = Brush(light ? "#F2FAFAFA" : "#EB161616");
+        window.Resources["IslandStroke"] = Brush(light ? "#14000000" : "#17FFFFFF");
+        window.Resources["IslandChip"] = Brush(light ? "#0F000000" : "#1FFFFFFF");
+        window.Resources["IslandGrip"] = Brush(light ? "#38000000" : "#47FFFFFF");
+        window.Resources["IslandTrack"] = Brush(light ? "#1A000000" : "#26FFFFFF");
         Log.Info($"theme {(light ? "light" : "dark")} applied to {window.Title}, accent {accent}");
     }
 

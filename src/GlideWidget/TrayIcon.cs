@@ -11,6 +11,8 @@ internal sealed class TrayIcon : IDisposable
     private const int OpenConfigCommand = 1;
     private const int ReloadConfigCommand = 2;
     private const int ExitCommand = 3;
+    private const int SampleNotificationCommand = 4;
+    private const int SampleMeetingCommand = 5;
 
     private readonly HwndSource _host;
     private readonly uint _taskbarCreatedMessage;
@@ -19,6 +21,10 @@ internal sealed class TrayIcon : IDisposable
     public event Action? OpenConfigRequested;
     public event Action? ReloadConfigRequested;
     public event Action? ExitRequested;
+
+    // Try the island before it has real sources (milestone 13b).
+    public event Action? SampleNotificationRequested;
+    public event Action? SampleMeetingRequested;
 
     public TrayIcon(HwndSource host)
     {
@@ -92,6 +98,9 @@ internal sealed class TrayIcon : IDisposable
         AppendMenu(menu, MF_STRING, OpenConfigCommand, "Open config");
         AppendMenu(menu, MF_STRING, ReloadConfigCommand, "Reload config");
         AppendMenu(menu, MF_SEPARATOR, 0, "");
+        AppendMenu(menu, MF_STRING, SampleNotificationCommand, "Island: sample notification");
+        AppendMenu(menu, MF_STRING, SampleMeetingCommand, "Island: sample meeting in 4 min");
+        AppendMenu(menu, MF_SEPARATOR, 0, "");
         AppendMenu(menu, MF_STRING, ExitCommand, "Exit");
         GetCursorPos(out var pt);
 
@@ -106,6 +115,8 @@ internal sealed class TrayIcon : IDisposable
             case OpenConfigCommand: OpenConfigRequested?.Invoke(); break;
             case ReloadConfigCommand: ReloadConfigRequested?.Invoke(); break;
             case ExitCommand: ExitRequested?.Invoke(); break;
+            case SampleNotificationCommand: SampleNotificationRequested?.Invoke(); break;
+            case SampleMeetingCommand: SampleMeetingRequested?.Invoke(); break;
         }
     }
 
