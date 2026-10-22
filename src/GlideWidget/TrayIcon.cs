@@ -1,5 +1,7 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
+using Microsoft.Win32;
 using static GlideWidget.NativeMethods;
 
 namespace GlideWidget;
@@ -17,6 +19,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly HwndSource _host;
     private readonly uint _taskbarCreatedMessage;
     private bool _added;
+    private IntPtr _icon;
 
     public event Action? OpenConfigRequested;
     public event Action? ReloadConfigRequested;
@@ -52,13 +55,35 @@ internal sealed class TrayIcon : IDisposable
     {
         var data = NewData(NIF_MESSAGE | NIF_ICON | NIF_TIP);
         data.uCallbackMessage = CallbackMessage;
-        data.hIcon = LoadIcon(IntPtr.Zero, IDI_APPLICATION);
+        data.hIcon = LoadTrayIcon();
         data.szTip = "Glide Widget";
         _added = Shell_NotifyIcon(NIM_ADD, ref data);
         if (_added)
             Log.Info("tray icon added");
         else
             Log.Warn("tray icon could not be added");
+    }
+
+    /// <summary>
+    /// The Gliding pill glyph in white for a dark taskbar or dark for a light one. The
+    /// taskbar has its own light/dark setting, separate from apps.
+    /// </summary>
+    private IntPtr LoadTrayIcon()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        var lightTaskbar = key?.GetValue("SystemUsesLightTheme") is int value && value != 0;
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", lightTaskbar ? "tray-light.ico" : "tray-dark.ico");
+        var size = GetSystemMetrics(SM_CXSMICON);
+        var icon = LoadImage(IntPtr.Zero, path, IMAGE_ICON, size, size, LR_LOADFROMFILE);
+        if (icon == IntPtr.Zero)
+        {
+            Log.Warn($"tray icon {path} couldn't be loaded");
+            icon = LoadIcon(IntPtr.Zero, IDI_APPLICATION);
+        }
+        if (_icon != IntPtr.Zero && _icon != icon)
+            DestroyIcon(_icon);
+        _icon = icon;
+        return icon;
     }
 
     private static string Truncate(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
@@ -81,6 +106,13 @@ internal sealed class TrayIcon : IDisposable
             if ((int)(lParam.ToInt64() & 0xFFFF) == WM_RBUTTONUP)
                 ShowMenu();
             handled = true;
+        }
+        else if (msg == WM_SETTINGCHANGE && _added && Marshal.PtrToStringUni(lParam) == "ImmersiveColorSet")
+        {
+            // The taskbar may have switched between light and dark.
+            var data = NewData(NIF_ICON);
+            data.hIcon = LoadTrayIcon();
+            Shell_NotifyIcon(NIM_MODIFY, ref data);
         }
         else if ((uint)msg == _taskbarCreatedMessage)
         {
@@ -128,6 +160,9 @@ internal sealed class TrayIcon : IDisposable
             Shell_NotifyIcon(NIM_DELETE, ref data);
             _added = false;
         }
+        if (_icon != IntPtr.Zero)
+            DestroyIcon(_icon);
+        _icon = IntPtr.Zero;
         _host.RemoveHook(WndProc);
     }
 }

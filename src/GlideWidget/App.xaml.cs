@@ -17,6 +17,7 @@ public partial class App : Application
 
     // The top panel is the island; the side panels are glide-in PanelWindows.
     private Island.IslandWindow? _island;
+    private Island.OutlookSource? _outlook;
 
     private static readonly Dictionary<PanelEdge, string> PanelTitles = new()
     {
@@ -72,10 +73,10 @@ public partial class App : Application
 
         ApplyConfig(reload: false);
 
-        // --island-demo: a sample meeting soon and a notification shortly after start.
+        // --island-demo: sample meetings (the next in 8 min) and a notification shortly after start.
         if (e.Args.Contains("--island-demo") && _island is not null)
         {
-            _island.SetMeetings(Island.SampleData.Meetings(soonMinutes: 4));
+            _island.SetMeetings(Island.SampleData.Meetings(soonMinutes: 8));
             var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             timer.Tick += (_, _) =>
             {
@@ -150,6 +151,8 @@ public partial class App : Application
         {
             if (_island is not null)
             {
+                _outlook?.Dispose();
+                _outlook = null;
                 _island.Destroy();
                 _island = null;
                 Log.Info("island disabled");
@@ -159,8 +162,10 @@ public partial class App : Application
         if (_island is null)
         {
             _island = new Island.IslandWindow();
-            // Sample meetings until the Outlook source exists (milestone 13c).
-            _island.SetMeetings(Island.SampleData.Meetings());
+            _outlook = new Island.OutlookSource(Dispatcher);
+            _outlook.MeetingsChanged += (meetings, note) => _island?.SetMeetings(meetings, note);
+            _outlook.Notified += notification => _island?.ShowNotification(notification);
+            _outlook.Start();
         }
         _island.Configure(panelSettings);
         var hotkey = panelSettings.Hotkey;
@@ -197,6 +202,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _outlook?.Dispose();
         _hotkeys?.Dispose();
         _tray?.Dispose();
         _host?.Dispose();

@@ -22,6 +22,7 @@ public partial class IslandWindow : Window
     private enum View
     {
         Idle,
+        Pending,
         Peek,
         Compact,
         Expanded,
@@ -34,16 +35,23 @@ public partial class IslandWindow : Window
     private static readonly TimeSpan LiveAfter = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan NotificationTime = TimeSpan.FromSeconds(6);
     private const int MaxQueued = 5;
+    private const int MaxMissed = 9;
 
     private readonly IntPtr _hwnd;
     private readonly DispatcherTimer _dismissTimer;
     private readonly DispatcherTimer _hoverLeaveTimer;
     private readonly DispatcherTimer _meetingTimer;
     private readonly List<IslandNotification> _notifications = [];
+
+    // Notifications that went away on their own (or arrived during full screen) without
+    // being hovered or clicked; the edge tab shows how many.
+    private readonly List<IslandNotification> _missed = [];
+    private readonly HashSet<IslandNotification> _seen = [];
     private readonly HashSet<IslandMeeting> _dismissedLive = [];
     private readonly WinEventDelegate _foregroundChanged;
     private IntPtr _foregroundHook;
     private IReadOnlyList<IslandMeeting> _meetings = [];
+    private string? _meetingsNote;
     private FrameworkElement? _shown;
     private View _view = View.Idle;
     private bool _hovering;
@@ -55,12 +63,14 @@ public partial class IslandWindow : Window
     {
         InitializeComponent();
         _shown = IdleView;
-        _dismissTimer = new DispatcherTimer(NotificationTime, DispatcherPriority.Normal, (_, _) => DismissNotification(), Dispatcher);
+        _dismissTimer = new DispatcherTimer(NotificationTime, DispatcherPriority.Normal, (_, _) => ExpireNotification(), Dispatcher);
         _dismissTimer.Stop();
         // Leaving and re-entering while the island resizes under the cursor shouldn't flicker.
         _hoverLeaveTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Normal, (_, _) =>
         {
             _hoverLeaveTimer!.Stop();
+            if (Shell.IsMouseOver || EdgeHit.IsMouseOver)
+                return;
             _hovering = false;
             ResumeCountdown();
             Update();
@@ -73,7 +83,11 @@ public partial class IslandWindow : Window
         Shell.MouseEnter += (_, _) => OnHoverStart();
         Shell.MouseLeave += (_, _) => _hoverLeaveTimer.Start();
         Shell.SizeChanged += (_, _) => UpdateShape();
-        IdleView.MouseLeftButtonUp += (_, _) => OpenAgenda();
+        EdgeHit.MouseEnter += (_, _) => OnHoverStart();
+        EdgeHit.MouseLeave += (_, _) => _hoverLeaveTimer.Start();
+        EdgeHit.MouseLeftButtonUp += (_, _) => OnTabClick();
+        IdleView.MouseLeftButtonUp += (_, _) => OnTabClick();
+        PendingView.MouseLeftButtonUp += (_, _) => OnTabClick();
         PeekView.MouseLeftButtonUp += (_, _) => OpenAgenda();
         CompactView.MouseLeftButtonUp += (_, _) => OpenNotification();
         OpenButton.Click += (_, _) => OpenNotification();
@@ -126,6 +140,13 @@ public partial class IslandWindow : Window
 
     internal void ShowNotification(IslandNotification notification)
     {
+        if (_hiddenForFullscreen)
+        {
+            // Nobody can see it now; it waits behind the edge tab.
+            AddMissed(notification);
+            Log.Info($"island notification held during full screen: {notification.Source}");
+            return;
+        }
         _notifications.Add(notification);
         if (_notifications.Count > MaxQueued)
             _notifications.RemoveAt(0);
@@ -135,8 +156,10 @@ public partial class IslandWindow : Window
         Update();
     }
 
-    internal void SetMeetings(IReadOnlyList<IslandMeeting> meetings)
+    /// <summary>Today's meetings; <paramref name="note"/> explains an empty list (e.g. Outlook isn't running).</summary>
+    internal void SetMeetings(IReadOnlyList<IslandMeeting> meetings, string? note = null)
     {
+        _meetingsNote = note;
         _meetings = meetings.OrderBy(m => m.Start).ToList();
         _dismissedLive.RemoveWhere(m => !_meetings.Contains(m));
         Log.Info($"island has {_meetings.Count} meetings today");
@@ -153,7 +176,9 @@ public partial class IslandWindow : Window
             return _hovering ? View.Expanded : View.Compact;
         if (LiveMeeting() is not null)
             return View.Live;
-        return _hovering ? View.Peek : View.Idle;
+        if (_hovering)
+            return View.Peek;
+        return _missed.Count > 0 ? View.Pending : View.Idle;
     }
 
     private void Update()
@@ -161,6 +186,7 @@ public partial class IslandWindow : Window
         var view = Choose();
         switch (view)
         {
+            case View.Pending: PendingCount.Text = _missed.Count > MaxMissed - 1 ? $"{MaxMissed}+" : _missed.Count.ToString(); break;
             case View.Peek: FillPeek(); break;
             case View.Compact: FillCompact(); break;
             case View.Expanded: FillExpanded(); break;
@@ -174,6 +200,7 @@ public partial class IslandWindow : Window
         MorphTo(view switch
         {
             View.Idle => IdleView,
+            View.Pending => PendingView,
             View.Peek => PeekView,
             View.Compact => CompactView,
             View.Expanded => ExpandedView,
@@ -188,7 +215,7 @@ public partial class IslandWindow : Window
         var now = DateTime.Now;
         var left = _meetings.Where(m => m.End > now).ToList();
         var next = left.FirstOrDefault();
-        PeekTitle.Text = next?.Title ?? "No more meetings today";
+        PeekTitle.Text = next?.Title ?? (_meetings.Count == 0 && _meetingsNote is not null ? "Outlook isn't running" : "No more meetings today");
         PeekTime.Text = next is null ? "" : next.Start <= now ? "now" : next.Start.ToString("t");
         PeekTime.Visibility = next is null ? Visibility.Collapsed : Visibility.Visible;
         PeekCount.Text = $"{left.Count} today";
@@ -208,6 +235,8 @@ public partial class IslandWindow : Window
 
     private void FillExpanded()
     {
+        // Expanded means the user is looking: none of these count as missed any more.
+        _seen.UnionWith(_notifications);
         var n = _notifications[0];
         SetAvatar(ExpandedAvatar, ExpandedInitials, n.Title);
         ExpandedTitle.Text = n.Title;
@@ -249,6 +278,7 @@ public partial class IslandWindow : Window
         AgendaDate.Text = now.ToString("dddd, d MMMM");
         AgendaHint.Text = $"{_hotkeyText} or Esc to close";
         AgendaEmpty.Visibility = _meetings.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        AgendaEmpty.Text = _meetingsNote ?? "No meetings today.";
         AgendaList.ItemsSource = _meetings.Select(m =>
         {
             var isNext = m == next;
@@ -275,8 +305,21 @@ public partial class IslandWindow : Window
         if (_hovering)
             return;
         _hovering = true;
+        // Hovering the edge tab brings back what went by unseen.
+        if (_missed.Count > 0)
+        {
+            _notifications.AddRange(_missed);
+            _missed.Clear();
+        }
         PauseCountdown();
         Update();
+    }
+
+    private void OnTabClick()
+    {
+        if (_notifications.Count > 0 || _missed.Count > 0)
+            return; // Hover already shows them; a click shouldn't jump to the agenda.
+        OpenAgenda();
     }
 
     private void OpenAgenda()
@@ -310,11 +353,36 @@ public partial class IslandWindow : Window
     {
         if (_notifications.Count == 0)
             return;
+        _seen.Remove(_notifications[0]);
         _notifications.RemoveAt(0);
         if (_notifications.Count > 0)
             RestartCountdown();
         else
             _dismissTimer.Stop();
+        Update();
+    }
+
+    /// <summary>The countdown ran out: unless the user looked at it, keep it behind the edge tab.</summary>
+    private void ExpireNotification()
+    {
+        if (_notifications.Count == 0)
+            return;
+        var n = _notifications[0];
+        if (!_seen.Remove(n))
+            AddMissed(n);
+        _notifications.RemoveAt(0);
+        if (_notifications.Count > 0)
+            RestartCountdown();
+        else
+            _dismissTimer.Stop();
+        Update();
+    }
+
+    private void AddMissed(IslandNotification notification)
+    {
+        _missed.Add(notification);
+        if (_missed.Count > MaxMissed)
+            _missed.RemoveAt(0);
         Update();
     }
 
@@ -416,6 +484,17 @@ public partial class IslandWindow : Window
         _shown = next;
         next.Visibility = Visibility.Visible;
         next.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+
+        // The edge tab hangs from the top edge (no top border or gap); everything else floats.
+        var tab = IsTab(next);
+        Shell.BorderThickness = tab ? new Thickness(1, 0, 1, 1) : new Thickness(1);
+        var drop = new ThicknessAnimation(new Thickness(0, tab ? 0 : 6, 0, 0), TimeSpan.FromMilliseconds(220 * PanelWindow.SlowMotion))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        };
+        drop.CurrentTimeInvalidated += (_, _) => UpdateShape();
+        Shell.BeginAnimation(MarginProperty, drop);
+
         var border = Shell.BorderThickness;
         var width = next.DesiredSize.Width + border.Left + border.Right;
         var height = next.DesiredSize.Height + border.Top + border.Bottom;
@@ -443,14 +522,42 @@ public partial class IslandWindow : Window
         previous.BeginAnimation(OpacityProperty, fade);
     }
 
-    // Pills are fully rounded; taller cards get a fixed radius. Content is clipped to the shape.
+    private bool IsTab(FrameworkElement view) => view == IdleView || view == PendingView;
+
+    /// <summary>
+    /// Pills are fully rounded and taller cards get a fixed radius. The edge tab has square
+    /// top corners against the screen edge; they round off as the island drops away from it.
+    /// Content is clipped to the shape.
+    /// </summary>
     private void UpdateShape()
     {
+        var width = Shell.ActualWidth;
         var height = Shell.ActualHeight;
         var radius = height <= 60 ? height / 2 : 20;
-        Shell.CornerRadius = new CornerRadius(radius);
-        var inner = Math.Max(0, radius - 1);
-        Views.Clip = new RectangleGeometry(new Rect(0, 0, Math.Max(0, Shell.ActualWidth - 2), Math.Max(0, height - 2)), inner, inner);
+        var bottom = _shown is not null && IsTab(_shown) ? Math.Min(8, radius * 2) : radius;
+        var top = radius * Math.Clamp(Shell.Margin.Top / 6, 0, 1);
+        Shell.CornerRadius = new CornerRadius(top, top, bottom, bottom);
+        var b = Shell.BorderThickness;
+        Views.Clip = RoundedRect(Math.Max(0, width - b.Left - b.Right), Math.Max(0, height - b.Top - b.Bottom),
+            Math.Max(0, top - 1), Math.Max(0, bottom - 1));
+    }
+
+    private static Geometry RoundedRect(double w, double h, double top, double bottom)
+    {
+        top = Math.Min(top, Math.Min(w, h) / 2);
+        bottom = Math.Min(bottom, Math.Min(w, h) / 2);
+        var figure = new PathFigure { StartPoint = new Point(top, 0), IsClosed = true };
+        figure.Segments.Add(new LineSegment(new Point(w - top, 0), false));
+        figure.Segments.Add(new ArcSegment(new Point(w, top), new Size(top, top), 0, false, SweepDirection.Clockwise, false));
+        figure.Segments.Add(new LineSegment(new Point(w, h - bottom), false));
+        figure.Segments.Add(new ArcSegment(new Point(w - bottom, h), new Size(bottom, bottom), 0, false, SweepDirection.Clockwise, false));
+        figure.Segments.Add(new LineSegment(new Point(bottom, h), false));
+        figure.Segments.Add(new ArcSegment(new Point(0, h - bottom), new Size(bottom, bottom), 0, false, SweepDirection.Clockwise, false));
+        figure.Segments.Add(new LineSegment(new Point(0, top), false));
+        figure.Segments.Add(new ArcSegment(new Point(top, 0), new Size(top, top), 0, false, SweepDirection.Clockwise, false));
+        var geometry = new PathGeometry([figure]);
+        geometry.Freeze();
+        return geometry;
     }
 
     /// <summary>A clockwise arc from 12 o'clock covering <paramref name="fraction"/> of the circle.</summary>

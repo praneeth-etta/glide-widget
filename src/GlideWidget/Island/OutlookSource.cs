@@ -1,0 +1,301 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using System.Windows.Threading;
+using Outlook = Microsoft.Office.Interop.Outlook;
+
+namespace GlideWidget.Island;
+
+/// <summary>
+/// Today's meetings, new mail and reminders from classic Outlook, through its COM object
+/// model (no sign-in or permission needed). Attaches only to an Outlook that's already
+/// running, never starts one. All Outlook calls run on a thread of their own, so a busy
+/// Outlook can't freeze the panels; results are handed to the UI thread.
+/// </summary>
+internal sealed partial class OutlookSource : IDisposable
+{
+    // While Outlook isn't running, look for it this often (a cheap process lookup).
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(60);
+
+    // Calendar changes come in bursts (a sync, a recurring series); reload once they settle.
+    private static readonly TimeSpan ReloadDelay = TimeSpan.FromSeconds(2);
+
+    private readonly Dispatcher _ui;
+    private readonly Thread _thread;
+    private Dispatcher? _com;
+    private DispatcherTimer? _retryTimer;
+    private DispatcherTimer? _reloadTimer;
+    private DispatcherTimer? _midnightTimer;
+
+    private Outlook.Application? _app;
+    private Outlook.NameSpace? _ns;
+
+    // Calendar Items collections must stay referenced, or their change events stop firing.
+    private readonly List<Outlook.Items> _calendars = [];
+
+    /// <summary>Today's meetings (on the UI thread), and a note for when there are none to show.</summary>
+    public event Action<IReadOnlyList<IslandMeeting>, string?>? MeetingsChanged;
+
+    /// <summary>New mail or a reminder (on the UI thread).</summary>
+    public event Action<IslandNotification>? Notified;
+
+    public OutlookSource(Dispatcher ui)
+    {
+        _ui = ui;
+        _thread = new Thread(Run) { IsBackground = true, Name = "outlook" };
+        _thread.SetApartmentState(ApartmentState.STA);
+    }
+
+    public void Start() => _thread.Start();
+
+    public void Dispose() => _com?.BeginInvoke(() =>
+    {
+        Disconnect(report: false);
+        _com.InvokeShutdown();
+    });
+
+    private void Run()
+    {
+        _com = Dispatcher.CurrentDispatcher;
+        _retryTimer = new DispatcherTimer(RetryInterval, DispatcherPriority.Background, (_, _) => TryConnect(), _com);
+        _retryTimer.Stop();
+        _reloadTimer = new DispatcherTimer(ReloadDelay, DispatcherPriority.Background, (_, _) =>
+        {
+            _reloadTimer!.Stop();
+            LoadMeetings();
+        }, _com);
+        _reloadTimer.Stop();
+        _midnightTimer = new DispatcherTimer(DispatcherPriority.Background, _com);
+        _midnightTimer.Tick += (_, _) => LoadMeetings();
+
+        _com.BeginInvoke(TryConnect);
+        // Pumps messages, which is also how Outlook's events reach this thread.
+        Dispatcher.Run();
+    }
+
+    private void TryConnect()
+    {
+        _retryTimer!.Stop();
+        if (Process.GetProcessesByName("OUTLOOK").Length == 0)
+        {
+            Report([], "Start Outlook to see today's meetings.");
+            _retryTimer.Start();
+            return;
+        }
+        try
+        {
+            // Outlook is single-instance, so this attaches to the running one.
+            _app = new Outlook.Application();
+            _ns = _app.GetNamespace("MAPI");
+            var events = (Outlook.ApplicationEvents_11_Event)_app;
+            events.NewMailEx += OnNewMail;
+            events.Reminder += OnReminder;
+            events.Quit += () => _com!.BeginInvoke(() =>
+            {
+                Log.Info("outlook closed");
+                Disconnect(report: true);
+            });
+
+            foreach (Outlook.Store store in _ns.Stores)
+            {
+                try
+                {
+                    var items = store.GetDefaultFolder(Outlook.OlDefaultFolders.olFolderCalendar).Items;
+                    items.ItemAdd += _ => ScheduleReload();
+                    items.ItemChange += _ => ScheduleReload();
+                    items.ItemRemove += ScheduleReload;
+                    _calendars.Add(items);
+                }
+                catch (COMException)
+                {
+                    // Not every store has a calendar (archives, shared mailboxes).
+                }
+            }
+            Log.Info($"outlook {_app.Version} connected, {_calendars.Count} calendars");
+            LoadMeetings();
+        }
+        catch (COMException ex)
+        {
+            Log.Warn($"outlook couldn't connect: 0x{ex.HResult:X8} {ex.Message}");
+            Disconnect(report: true);
+        }
+    }
+
+    /// <summary>Drops every Outlook object and, unless shutting down, waits for Outlook to come back.</summary>
+    private void Disconnect(bool report)
+    {
+        _calendars.Clear();
+        _ns = null;
+        _app = null;
+        _reloadTimer?.Stop();
+        _midnightTimer?.Stop();
+        // Let the COM wrappers go now, so Outlook can close cleanly.
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        if (!report)
+            return;
+        Report([], "Start Outlook to see today's meetings.");
+        _retryTimer?.Start();
+    }
+
+    private void ScheduleReload() => _com?.BeginInvoke(() =>
+    {
+        _reloadTimer!.Stop();
+        _reloadTimer.Start();
+    });
+
+    // ---- Meetings ----
+
+    private void LoadMeetings()
+    {
+        if (_ns is null)
+            return;
+        var clock = Stopwatch.StartNew();
+        var today = DateTime.Today;
+        // Restrict takes dates in the Windows short date/time format ("g"), not US format.
+        var filter = $"[Start] < '{today.AddDays(1):g}' AND [End] > '{today:g}'";
+        var meetings = new Dictionary<(string, DateTime), IslandMeeting>();
+        try
+        {
+            foreach (var calendar in _calendars)
+            {
+                calendar.IncludeRecurrences = true;
+                calendar.Sort("[Start]");
+                foreach (var item in calendar.Restrict(filter))
+                {
+                    if (item is Outlook.AppointmentItem a && Shown(a))
+                    {
+                        // The same meeting can be in two of the user's mailboxes.
+                        meetings.TryAdd((a.Subject ?? "", a.Start), ToMeeting(a));
+                    }
+                    Marshal.ReleaseComObject(item);
+                }
+            }
+        }
+        catch (COMException ex)
+        {
+            Log.Warn($"outlook couldn't read the calendar: 0x{ex.HResult:X8} {ex.Message}");
+            Disconnect(report: true);
+            return;
+        }
+        Log.Info($"outlook: {meetings.Count} meetings today ({clock.ElapsedMilliseconds} ms)");
+        Report(meetings.Values.OrderBy(m => m.Start).ToList(), null);
+
+        _midnightTimer!.Stop();
+        _midnightTimer.Interval = DateTime.Today.AddDays(1) - DateTime.Now + TimeSpan.FromSeconds(5);
+        _midnightTimer.Start();
+    }
+
+    // All-day events, cancelled meetings and declined ones don't belong in a countdown.
+    private static bool Shown(Outlook.AppointmentItem a) =>
+        !a.AllDayEvent
+        && a.MeetingStatus is not (Outlook.OlMeetingStatus.olMeetingCanceled or Outlook.OlMeetingStatus.olMeetingReceivedAndCanceled)
+        && a.ResponseStatus != Outlook.OlResponseStatus.olResponseDeclined;
+
+    private static IslandMeeting ToMeeting(Outlook.AppointmentItem a)
+    {
+        string? join = null;
+        try
+        {
+            join = JoinLink().Match(a.Body ?? "") is { Success: true } match ? match.Value : null;
+        }
+        catch (COMException)
+        {
+            // The body can be blocked by Outlook's programmatic-access protection.
+        }
+        var location = a.Location?.Trim();
+        if (location?.Contains("Microsoft Teams", StringComparison.OrdinalIgnoreCase) == true)
+            location = "Teams";
+        var detail = string.IsNullOrEmpty(location) ? a.Organizer : location;
+        return new IslandMeeting(a.Subject ?? "(no subject)", a.Start, a.End, detail, join);
+    }
+
+    [GeneratedRegex(@"https://teams\.microsoft\.com/(l/meetup-join|meet)/[^\s<>""]+")]
+    private static partial Regex JoinLink();
+
+    // ---- New mail and reminders ----
+
+    private void OnNewMail(string entryIds)
+    {
+        foreach (var id in entryIds.Split(','))
+        {
+            try
+            {
+                if (_ns?.GetItemFromID(id) is not Outlook.MailItem mail)
+                    continue;
+                var mailbox = (mail.Parent as Outlook.MAPIFolder)?.Store?.DisplayName;
+                var preview = FirstLine(mail.Body);
+                var text = string.IsNullOrEmpty(preview) ? mail.Subject ?? "" : $"{mail.Subject} — {preview}";
+                Notify(new IslandNotification(
+                    mail.SenderName ?? "New mail",
+                    mailbox is null ? "Outlook" : $"Outlook · {Domain(mailbox)}",
+                    text,
+                    DateTime.Now,
+                    OpenItem(id)));
+            }
+            catch (COMException ex)
+            {
+                Log.Warn($"outlook couldn't read new mail: 0x{ex.HResult:X8}");
+            }
+        }
+    }
+
+    private void OnReminder(object item)
+    {
+        try
+        {
+            var (subject, when, id) = item switch
+            {
+                Outlook.AppointmentItem a => (a.Subject, $"at {a.Start:t}", a.EntryID),
+                Outlook.MailItem m => (m.Subject, "follow up", m.EntryID),
+                Outlook.TaskItem t => (t.Subject, t.DueDate.Year < 4000 ? $"due {t.DueDate:d}" : "task", t.EntryID),
+                _ => ((string?)null, "", (string?)null),
+            };
+            if (subject is null)
+                return;
+            Notify(new IslandNotification("Reminder", "Outlook · Reminder", $"{subject} {when}", DateTime.Now,
+                id is null ? null : OpenItem(id)));
+        }
+        catch (COMException ex)
+        {
+            Log.Warn($"outlook couldn't read a reminder: 0x{ex.HResult:X8}");
+        }
+    }
+
+    /// <summary>Opens the item in Outlook, called from the UI thread.</summary>
+    private Action OpenItem(string entryId) => () => _com?.BeginInvoke(() =>
+    {
+        try
+        {
+            switch (_ns?.GetItemFromID(entryId))
+            {
+                case Outlook.MailItem mail: mail.Display(); break;
+                case Outlook.AppointmentItem appointment: appointment.Display(); break;
+                case Outlook.TaskItem task: task.Display(); break;
+            }
+            Log.Info("outlook item opened");
+        }
+        catch (COMException ex)
+        {
+            Log.Warn($"outlook couldn't open the item: 0x{ex.HResult:X8}");
+        }
+    });
+
+    private static string FirstLine(string? body)
+    {
+        var line = body?.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "";
+        return line.Length > 200 ? line[..200] : line;
+    }
+
+    // "alice@example.com" -> "example.com", so several mailboxes can be told apart.
+    private static string Domain(string mailbox) => mailbox.Contains('@') ? mailbox[(mailbox.IndexOf('@') + 1)..] : mailbox;
+
+    private void Report(IReadOnlyList<IslandMeeting> meetings, string? note) =>
+        _ui.BeginInvoke(() => MeetingsChanged?.Invoke(meetings, note));
+
+    private void Notify(IslandNotification notification)
+    {
+        Log.Info($"outlook notification: {notification.Source}");
+        _ui.BeginInvoke(() => Notified?.Invoke(notification));
+    }
+}
