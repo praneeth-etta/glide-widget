@@ -571,58 +571,62 @@
                             <TextBox x:Name="TodayTodoAdd" Margin="0,6,0,0" Style="{StaticResource AddBox}" Tag="Add a task (e.g. Send invoice @15:00)" />
                         </StackPanel>
 
-                        <!-- Focus: timer and Pomodoro. -->
+                        <!-- Focus: the time left, the whole Pomodoro cycle as a timeline, and its settings. -->
                         <StackPanel x:Name="FocusTab" Visibility="Collapsed">
-                            <Border HorizontalAlignment="Center" Padding="3" Background="{DynamicResource IslandChip}" CornerRadius="18">
-                                <StackPanel Orientation="Horizontal">
-                                    <Button x:Name="TimerModeButton" Margin="0" Content="Timer" Style="{StaticResource TabButton}" />
-                                    <Button x:Name="PomodoroModeButton" Margin="0" Content="Pomodoro" Style="{StaticResource TabButton}" />
-                                </StackPanel>
-                            </Border>
-                            <Grid Width="168" Height="168" Margin="0,20,0,0" HorizontalAlignment="Center">
-                                <Ellipse Stroke="{DynamicResource IslandTrack}" StrokeThickness="8" />
-                                <Path x:Name="FocusRing" Stroke="{DynamicResource Accent}" StrokeThickness="8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                    <TextBlock x:Name="FocusTime" HorizontalAlignment="Center" FontSize="36" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" />
-                                    <TextBlock x:Name="FocusPhaseText" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondary}" />
-                                </StackPanel>
-                            </Grid>
-                            <StackPanel x:Name="FocusDots" Margin="0,14,0,0" HorizontalAlignment="Center" Orientation="Horizontal" />
-                            <TextBlock x:Name="FocusRoundText" Margin="0,8,0,0" HorizontalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
-                            <!-- Three columns, so play sits exactly in the middle whatever is beside it. -->
-                            <Grid Margin="0,16,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Button x:Name="FocusAdd1Button" HorizontalAlignment="Right" VerticalAlignment="Center" Content="+1 min" Style="{StaticResource PillButton}" />
+                            <DockPanel>
+                                <Button x:Name="FocusStopButton"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Content="&#xE71A;"
+                                        DockPanel.Dock="Right"
+                                        Style="{StaticResource CircleButton}"
+                                        ToolTip="Stop" />
                                 <Button x:Name="FocusPlayButton"
-                                        Grid.Column="1"
-                                        Width="48"
-                                        Height="48"
-                                        Margin="12,0"
+                                        Width="40"
+                                        Height="40"
+                                        VerticalAlignment="Center"
                                         Background="{DynamicResource Accent}"
-                                        FontSize="16"
+                                        DockPanel.Dock="Right"
+                                        FontSize="14"
                                         Foreground="{DynamicResource OnAccent}"
                                         Style="{StaticResource CircleButton}" />
-                                <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
-                                    <Button x:Name="FocusAdd5Button" VerticalAlignment="Center" Content="+5 min" Style="{StaticResource PillButton}" />
-                                    <Button x:Name="FocusStopButton"
-                                            Width="36"
-                                            Height="36"
-                                            Margin="12,0,0,0"
-                                            Content="&#xE71A;"
-                                            Style="{StaticResource CircleButton}"
-                                            ToolTip="Stop" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="FocusTime" FontSize="36" FontWeight="SemiBold" LineHeight="40" LineStackingStrategy="BlockLineHeight" Typography.NumeralAlignment="Tabular" />
+                                    <TextBlock x:Name="FocusPhaseText" FontSize="12" Foreground="{DynamicResource TextTertiary}" Typography.NumeralAlignment="Tabular" />
                                 </StackPanel>
+                            </DockPanel>
+
+                            <!-- One bar per phase, as wide as it is long; built from code. -->
+                            <Grid x:Name="FocusTimeline" Height="28" Margin="0,12,0,0" />
+                            <Grid Margin="0,6,0,0">
+                                <TextBlock x:Name="FocusStartText" HorizontalAlignment="Left" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
+                                <TextBlock x:Name="FocusLongText" HorizontalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
+                                <TextBlock x:Name="FocusEndText" HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
                             </Grid>
-                            <TextBlock Margin="0,22,0,8" Style="{StaticResource SectionLabel}" Text="Quick start" />
-                            <StackPanel x:Name="FocusQuickStart" Orientation="Horizontal">
-                                <Button Margin="0,0,6,0" Content="5 min" Style="{StaticResource PillButton}" Tag="5" />
-                                <Button Margin="0,0,6,0" Content="15 min" Style="{StaticResource PillButton}" Tag="15" />
-                                <Button Margin="0,0,6,0" Content="25 min" Style="{StaticResource PillButton}" Tag="25" />
-                                <TextBox x:Name="CustomMinutes" Width="150" Height="30" Style="{StaticResource AddBox}" Tag="Custom, in minutes" />
+
+                            <DockPanel x:Name="FocusNextRow" Margin="0,12,0,0">
+                                <Ellipse x:Name="FocusNextDot" Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center" DockPanel.Dock="Left" />
+                                <Button x:Name="FocusSkipButton" Height="28" DockPanel.Dock="Right" Style="{StaticResource PillButton}" />
+                                <TextBlock x:Name="FocusNextText" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+
+                            <!-- Idle: a plain timer instead of the cycle. -->
+                            <StackPanel x:Name="FocusQuickStart" Margin="0,12,0,0" Orientation="Horizontal">
+                                <TextBlock Margin="0,0,10,0" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}" Text="Or a plain timer" />
+                                <Button Height="28" Margin="0,0,6,0" Content="5 min" Style="{StaticResource PillButton}" Tag="5" />
+                                <Button Height="28" Margin="0,0,6,0" Content="15 min" Style="{StaticResource PillButton}" Tag="15" />
+                                <Button Height="28" Margin="0,0,6,0" Content="25 min" Style="{StaticResource PillButton}" Tag="25" />
+                                <TextBox x:Name="CustomMinutes" Width="120" Height="28" Style="{StaticResource AddBox}" Tag="Custom min" />
+                            </StackPanel>
+
+                            <Border Height="1" Margin="0,12" Background="{DynamicResource Divider}" />
+
+                            <!-- The cycle's settings: each click steps to the next value. -->
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="FocusLengthButton" Height="28" Margin="0,0,6,0" Style="{StaticResource PillButton}" ToolTip="Focus length: click to change" />
+                                <Button x:Name="BreakLengthButton" Height="28" Margin="0,0,6,0" Style="{StaticResource PillButton}" ToolTip="Break length: click to change" />
+                                <Button x:Name="LongBreakLengthButton" Height="28" Margin="0,0,6,0" Style="{StaticResource PillButton}" ToolTip="Long break length: click to change" />
+                                <Button x:Name="RoundsButton" Height="28" Style="{StaticResource PillButton}" ToolTip="Rounds before the long break: click to change" />
                             </StackPanel>
                         </StackPanel>
 

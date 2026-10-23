@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 
@@ -15,10 +16,17 @@ public partial class IslandWindow
     private const string PauseGlyph = "";
     private const string PlayGlyph = "";
 
+    // The values each settings chip steps through, in minutes (rounds for the last).
+    private static readonly int[] FocusChoices = [15, 20, 25, 30, 45, 50, 60];
+    private static readonly int[] BreakChoices = [3, 5, 10, 15];
+    private static readonly int[] LongBreakChoices = [10, 15, 20, 30];
+    private static readonly int[] RoundChoices = [2, 3, 4, 5, 6];
+
     private DispatcherTimer? _tick;
-    private bool _pomodoroMode = true;
-    private TimeSpan _lastLength = TimeSpan.FromMinutes(25);
-    private readonly List<Ellipse> _focusDots = [];
+
+    // The timeline's bars and their filled part, rebuilt only when the phases change.
+    private readonly List<(FocusPhase Phase, ColumnDefinition Bar, ColumnDefinition Done, ColumnDefinition Remaining)> _timeline = [];
+    private string _timelineShape = "";
 
     private void SetUpFocus()
     {
@@ -40,10 +48,11 @@ public partial class IslandWindow
         HomeFocusActive.MouseLeftButtonUp += (_, _) => SelectTab(HubTab.Focus);
         FocusPlayButton.Click += (_, _) => Play();
         FocusStopButton.Click += (_, _) => _timer.Stop();
-        FocusAdd1Button.Click += (_, _) => AddTime(1);
-        FocusAdd5Button.Click += (_, _) => AddTime(5);
-        TimerModeButton.Click += (_, _) => SetMode(pomodoro: false);
-        PomodoroModeButton.Click += (_, _) => SetMode(pomodoro: true);
+        FocusSkipButton.Click += (_, _) => _timer.StartNext();
+        FocusLengthButton.Click += (_, _) => ChangeSetting(FocusChoices, _timer.FocusLength.TotalMinutes, m => _timer.FocusLength = TimeSpan.FromMinutes(m));
+        BreakLengthButton.Click += (_, _) => ChangeSetting(BreakChoices, _timer.ShortBreakLength.TotalMinutes, m => _timer.ShortBreakLength = TimeSpan.FromMinutes(m));
+        LongBreakLengthButton.Click += (_, _) => ChangeSetting(LongBreakChoices, _timer.LongBreakLength.TotalMinutes, m => _timer.LongBreakLength = TimeSpan.FromMinutes(m));
+        RoundsButton.Click += (_, _) => ChangeSetting(RoundChoices, _timer.Rounds, r => _timer.Rounds = r);
         HomeQuickStart.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(OnQuickStart));
         FocusQuickStart.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(OnQuickStart));
         CustomMinutes.KeyDown += (_, e) =>
@@ -58,12 +67,15 @@ public partial class IslandWindow
             e.Handled = true;
         };
 
-        for (var i = 0; i < FocusTimer.Rounds; i++)
-        {
-            var dot = new Ellipse { Width = 10, Height = 10, Margin = new Thickness(i == 0 ? 0 : 8, 0, 0, 0) };
-            _focusDots.Add(dot);
-            FocusDots.Children.Add(dot);
-        }
+        // The cycle as last set up.
+        if (_state.FocusMinutes is int focus)
+            _timer.FocusLength = TimeSpan.FromMinutes(focus);
+        if (_state.BreakMinutes is int pause)
+            _timer.ShortBreakLength = TimeSpan.FromMinutes(pause);
+        if (_state.LongBreakMinutes is int longBreak)
+            _timer.LongBreakLength = TimeSpan.FromMinutes(longBreak);
+        if (_state.Rounds is int rounds)
+            _timer.Rounds = rounds;
     }
 
     /// <summary>
@@ -104,7 +116,7 @@ public partial class IslandWindow
             FocusPhase.Timer => $"{FormatMinutes(_timer.Length)} timer done",
             _ => "Break over",
         };
-        var text = _timer.IsPomodoro ? $"Round {_timer.Round} of {FocusTimer.Rounds} · next: {_timer.NextName}" : "Time's up";
+        var text = _timer.IsPomodoro ? $"Round {_timer.Round} of {_timer.Rounds} · next: {_timer.NextName}" : "Time's up";
         IslandAction next = _timer.IsPomodoro
             ? new(_timer.Phase == FocusPhase.Focus ? "Start break" : "Start focus", _timer.StartNext, Primary: true)
             : new("Done", _timer.Stop, Primary: true);
@@ -124,36 +136,28 @@ public partial class IslandWindow
             _timer.Pause();
     }
 
+    /// <summary>The Focus tab's play button: starts the Pomodoro cycle, or pauses and resumes.</summary>
     private void Play()
     {
         if (_timer.IsActive)
             PauseOrResume();
-        else if (_pomodoroMode)
+        else
             _timer.StartPomodoro();
-        else
-            StartTimer(_lastLength);
     }
 
-    private void StartTimer(TimeSpan length)
-    {
-        _lastLength = length;
-        _timer.StartTimer(length);
-    }
+    private void StartTimer(TimeSpan length) => _timer.StartTimer(length);
 
-    private void AddTime(int minutes)
+    /// <summary>Steps a setting to its next choice (back to the first after the last), and remembers it.</summary>
+    private void ChangeSetting(int[] choices, double current, Action<int> apply)
     {
-        if (_timer.IsActive)
-            _timer.Add(TimeSpan.FromMinutes(minutes));
-        else
-            StartTimer(TimeSpan.FromMinutes(minutes));
-    }
-
-    private void SetMode(bool pomodoro)
-    {
-        // A running timer keeps its mode; the choice is for the next start.
-        if (_timer.IsActive || _pomodoroMode == pomodoro)
-            return;
-        _pomodoroMode = pomodoro;
+        var next = choices.FirstOrDefault(c => c > current);
+        apply(next == 0 ? choices[0] : next);
+        _state.FocusMinutes = (int)_timer.FocusLength.TotalMinutes;
+        _state.BreakMinutes = (int)_timer.ShortBreakLength.TotalMinutes;
+        _state.LongBreakMinutes = (int)_timer.LongBreakLength.TotalMinutes;
+        _state.Rounds = _timer.Rounds;
+        _state.Save();
+        Log.Info($"timer cycle set: {_state.FocusMinutes}/{_state.BreakMinutes}/{_state.LongBreakMinutes} min, {_state.Rounds} rounds");
         Update();
     }
 
@@ -218,34 +222,141 @@ public partial class IslandWindow
 
     private void FillFocusTab()
     {
-        var pomodoro = _timer.IsActive ? _timer.IsPomodoro : _pomodoroMode;
-        SelectButton(TimerModeButton, !pomodoro);
-        SelectButton(PomodoroModeButton, pomodoro);
-        if (_timer.IsActive)
+        var now = DateTime.Now;
+        var active = _timer.IsActive;
+        var paused = _timer.IsPaused ? " · paused" : "";
+        if (!active)
         {
-            FocusRing.Data = Ring(168, 8, _timer.FractionLeft);
+            FocusTime.Text = FormatLeft(_timer.FocusLength);
+            FocusPhaseText.Text = $"Pomodoro · {_timer.Rounds} rounds, ends about {now + CycleLength():t}";
+        }
+        else if (_timer.IsPomodoro)
+        {
             FocusTime.Text = FormatLeft(_timer.Left);
-            FocusPhaseText.Text = _timer.IsPaused ? $"{_timer.PhaseName} · paused" : _timer.PhaseName;
-            FocusRoundText.Text = pomodoro
-                ? $"Round {_timer.Round} of {FocusTimer.Rounds} · long break after round {FocusTimer.Rounds}"
-                : $"{FormatMinutes(_timer.Length)} timer";
+            FocusPhaseText.Text = $"left in {_timer.PhaseName.ToLowerInvariant()} · round {_timer.Round} of {Math.Max(_timer.Rounds, _timer.Round)}{paused}";
         }
         else
         {
-            var length = pomodoro ? FocusTimer.FocusLength : _lastLength;
-            FocusRing.Data = Ring(168, 8, 1);
-            FocusTime.Text = FormatLeft(length);
-            FocusPhaseText.Text = "Ready";
-            FocusRoundText.Text = pomodoro
-                ? $"{FocusTimer.FocusLength.TotalMinutes:0} min focus, {FocusTimer.ShortBreakLength.TotalMinutes:0} min break · long break after {FocusTimer.Rounds} rounds"
-                : "Press play, or pick a length below";
+            FocusTime.Text = FormatLeft(_timer.Left);
+            FocusPhaseText.Text = $"left · {FormatMinutes(_timer.Length)} timer{paused}";
         }
-        FocusPlayButton.Content = _timer.IsActive && !_timer.IsPaused ? PauseGlyph : PlayGlyph;
-        FocusPlayButton.ToolTip = !_timer.IsActive ? "Start" : _timer.IsPaused ? "Resume" : "Pause";
-        FocusStopButton.Visibility = _timer.IsActive ? Visibility.Visible : Visibility.Hidden;
-        FocusDots.Visibility = pomodoro ? Visibility.Visible : Visibility.Collapsed;
-        for (var i = 0; i < _focusDots.Count; i++)
-            _focusDots[i].SetResourceReference(Shape.FillProperty, i < _timer.Round ? "Accent" : "IslandTrack");
+        FocusPlayButton.Content = active && !_timer.IsPaused ? PauseGlyph : PlayGlyph;
+        FocusPlayButton.ToolTip = !active ? "Start the cycle" : _timer.IsPaused ? "Resume" : "Pause";
+        FocusStopButton.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        FillTimeline(now);
+
+        // What comes next, or (idle) a plain timer instead.
+        FocusQuickStart.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+        FocusNextRow.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        var phaseEnd = now + _timer.Left;
+        var toBreak = _timer.Phase == FocusPhase.Focus;
+        FocusNextText.Text = _timer.Phase switch
+        {
+            FocusPhase.Focus when _timer.Round >= _timer.Rounds => $"Next: {_timer.LongBreakLength.TotalMinutes:0} min long break at {phaseEnd:t}",
+            FocusPhase.Focus => $"Next: {_timer.ShortBreakLength.TotalMinutes:0} min break at {phaseEnd:t}",
+            FocusPhase.ShortBreak => $"Next: round {_timer.Round + 1} focus at {phaseEnd:t}",
+            FocusPhase.LongBreak => $"Next: a new cycle at {phaseEnd:t}",
+            _ => $"Ends at {phaseEnd:t}",
+        };
+        FocusNextDot.SetResourceReference(Shape.FillProperty, toBreak ? "Ok" : "Accent");
+        FocusSkipButton.Content = toBreak ? "Skip to break" : "Skip to focus";
+        FocusSkipButton.Visibility = _timer.IsPomodoro ? Visibility.Visible : Visibility.Collapsed;
+
+        FocusLengthButton.Content = $"Focus {_timer.FocusLength.TotalMinutes:0}";
+        BreakLengthButton.Content = $"Break {_timer.ShortBreakLength.TotalMinutes:0}";
+        LongBreakLengthButton.Content = $"Long {_timer.LongBreakLength.TotalMinutes:0}";
+        RoundsButton.Content = $"Rounds {_timer.Rounds}";
+    }
+
+    /// <summary>The phases of the cycle in order (a plain timer is one phase), with their lengths.</summary>
+    private List<(FocusPhase Phase, TimeSpan Length)> CyclePhases()
+    {
+        if (_timer.IsActive && !_timer.IsPomodoro)
+            return [(FocusPhase.Timer, _timer.Length)];
+        var phases = new List<(FocusPhase, TimeSpan)>();
+        var rounds = Math.Max(_timer.Rounds, _timer.Round);
+        for (var round = 1; round <= rounds; round++)
+        {
+            var phase = round < rounds ? FocusPhase.ShortBreak : FocusPhase.LongBreak;
+            // The running phase counts with its actual length (extended with +5 min, say).
+            phases.Add((FocusPhase.Focus, IsCurrent(FocusPhase.Focus, round) ? _timer.Length : _timer.FocusLength));
+            phases.Add((phase, IsCurrent(phase, round) ? _timer.Length : _timer.LengthOf(phase)));
+        }
+        return phases;
+    }
+
+    private bool IsCurrent(FocusPhase phase, int round) =>
+        _timer.IsActive && _timer.Phase == phase && (_timer.Round == round || phase == FocusPhase.LongBreak);
+
+    /// <summary>Where the running phase is in <see cref="CyclePhases"/>; -1 when idle.</summary>
+    private int CurrentIndex(int count) => !_timer.IsActive ? -1 : _timer.Phase switch
+    {
+        FocusPhase.Timer => 0,
+        FocusPhase.Focus => (_timer.Round - 1) * 2,
+        FocusPhase.ShortBreak => (_timer.Round - 1) * 2 + 1,
+        _ => count - 1,
+    };
+
+    private TimeSpan CycleLength() => CyclePhases().Aggregate(TimeSpan.Zero, (sum, p) => sum + p.Length);
+
+    /// <summary>The bars, how full each is, and the times under them; worked out from now, so pauses shift them.</summary>
+    private void FillTimeline(DateTime now)
+    {
+        var phases = CyclePhases();
+        var shape = string.Join(",", phases.Select(p => p.Phase));
+        if (shape != _timelineShape)
+            BuildTimeline(phases);
+        var current = CurrentIndex(phases.Count);
+
+        // The running phase started this long ago; the ones before it, back from there.
+        var currentStart = current < 0 ? now : now - (_timer.Length - _timer.Left);
+        var start = currentStart - phases.Take(Math.Max(current, 0)).Aggregate(TimeSpan.Zero, (sum, p) => sum + p.Length);
+        var at = start;
+        DateTime? longBreak = null;
+        for (var i = 0; i < phases.Count; i++)
+        {
+            var (phase, length) = phases[i];
+            var done = i < current ? 1 : i > current ? 0 : 1 - _timer.FractionLeft;
+            var (_, bar, doneColumn, rest) = _timeline[i];
+            bar.Width = new GridLength(length.TotalMinutes, GridUnitType.Star);
+            doneColumn.Width = new GridLength(done, GridUnitType.Star);
+            rest.Width = new GridLength(1 - done, GridUnitType.Star);
+            if (phase == FocusPhase.LongBreak)
+                longBreak = at;
+            at += i == current ? _timer.Length : length;
+        }
+        FocusStartText.Text = start.ToString("t");
+        FocusLongText.Text = longBreak is DateTime t ? $"Long break {t:t}" : "";
+        FocusEndText.Text = at.ToString("t");
+    }
+
+    private void BuildTimeline(List<(FocusPhase Phase, TimeSpan Length)> phases)
+    {
+        _timelineShape = string.Join(",", phases.Select(p => p.Phase));
+        FocusTimeline.Children.Clear();
+        FocusTimeline.ColumnDefinitions.Clear();
+        _timeline.Clear();
+        for (var i = 0; i < phases.Count; i++)
+        {
+            var isBreak = phases[i].Phase is FocusPhase.ShortBreak or FocusPhase.LongBreak;
+            var bar = new ColumnDefinition();
+            FocusTimeline.ColumnDefinitions.Add(bar);
+
+            // A rounded bar holding two columns: the done part filled, the rest the track.
+            var segment = new Grid { Margin = new Thickness(i == 0 ? 0 : 3, 0, 0, 0) };
+            segment.SetResourceReference(Panel.BackgroundProperty, isBreak ? "OkSoft" : "IslandTrack");
+            var done = new ColumnDefinition();
+            var rest = new ColumnDefinition();
+            segment.ColumnDefinitions.Add(done);
+            segment.ColumnDefinitions.Add(rest);
+            var fill = new Border();
+            fill.SetResourceReference(Border.BackgroundProperty, isBreak ? "Ok" : "Accent");
+            segment.Children.Add(fill);
+            segment.SizeChanged += (_, e) => segment.Clip = new RectangleGeometry(new Rect(e.NewSize), 6, 6);
+            Grid.SetColumn(segment, i);
+            FocusTimeline.Children.Add(segment);
+            _timeline.Add((phases[i].Phase, bar, done, rest));
+        }
     }
 
     /// <summary>"18:42 left · round 2 of 4", with "paused" when it is.</summary>
@@ -253,7 +364,7 @@ public partial class IslandWindow
     {
         var parts = new List<string> { _timer.IsPaused ? $"{FormatLeft(_timer.Left)} left, paused" : $"{FormatLeft(_timer.Left)} left" };
         if (_timer.IsPomodoro)
-            parts.Add($"round {_timer.Round} of {FocusTimer.Rounds}");
+            parts.Add($"round {_timer.Round} of {Math.Max(_timer.Rounds, _timer.Round)}");
         return string.Join(" · ", parts);
     }
 

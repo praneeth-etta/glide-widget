@@ -4,8 +4,9 @@ using System.Text.Json;
 namespace GlideWidget.Island;
 
 /// <summary>
-/// Small things the island remembers between runs (the hub's last tab), in `state.json`
-/// next to the log. Kept apart from `config.json`, which is the user's to edit.
+/// Small things the island remembers between runs (the hub's last tab, the Pomodoro
+/// cycle), in `state.json` next to the log. Kept apart from `config.json`, which is the
+/// user's to edit.
 /// </summary>
 internal sealed class IslandState
 {
@@ -13,6 +14,12 @@ internal sealed class IslandState
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GlideWidget", "state.json");
 
     public string? HubTab { get; set; }
+
+    // Pomodoro lengths in minutes, and rounds before the long break; null for the defaults.
+    public int? FocusMinutes { get; set; }
+    public int? BreakMinutes { get; set; }
+    public int? LongBreakMinutes { get; set; }
+    public int? Rounds { get; set; }
 
     public static IslandState Load()
     {

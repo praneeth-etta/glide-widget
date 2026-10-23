@@ -12,15 +12,16 @@ internal enum FocusPhase
 }
 
 /// <summary>
-/// A countdown timer and Pomodoro cycle (25 min focus, 5 min break, a long break after
-/// round 4). Wakes up only when a phase ends; whoever shows the time left asks for it.
+/// A countdown timer and Pomodoro cycle (by default 25 min focus, 5 min break, a long
+/// break of 15 after round 4). Wakes up only when a phase ends; whoever shows the time
+/// left asks for it. Changing the lengths affects the phases still to come.
 /// </summary>
 internal sealed class FocusTimer
 {
-    public static readonly TimeSpan FocusLength = TimeSpan.FromMinutes(25);
-    public static readonly TimeSpan ShortBreakLength = TimeSpan.FromMinutes(5);
-    public static readonly TimeSpan LongBreakLength = TimeSpan.FromMinutes(15);
-    public const int Rounds = 4;
+    public TimeSpan FocusLength { get; set; } = TimeSpan.FromMinutes(25);
+    public TimeSpan ShortBreakLength { get; set; } = TimeSpan.FromMinutes(5);
+    public TimeSpan LongBreakLength { get; set; } = TimeSpan.FromMinutes(15);
+    public int Rounds { get; set; } = 4;
 
     private readonly DispatcherTimer _end;
     private DateTime _endsAt;
@@ -37,6 +38,15 @@ internal sealed class FocusTimer
 
     /// <summary>A phase ran out (the timer is no longer active; <see cref="Phase"/> says which one).</summary>
     public event Action? Finished;
+
+    /// <summary>The length of a Pomodoro phase as currently set.</summary>
+    public TimeSpan LengthOf(FocusPhase phase) => phase switch
+    {
+        FocusPhase.Focus => FocusLength,
+        FocusPhase.ShortBreak => ShortBreakLength,
+        FocusPhase.LongBreak => LongBreakLength,
+        _ => Length,
+    };
 
     public FocusPhase Phase { get; private set; }
 
@@ -94,6 +104,9 @@ internal sealed class FocusTimer
     /// <summary>The Pomodoro phase after the current one: focus, then a break, then the next round.</summary>
     public void StartNext()
     {
+        // A round past the cycle (fewer rounds set meanwhile) goes straight to the long break.
+        if (Phase == FocusPhase.Focus && Round > Rounds)
+            Round = Rounds;
         switch (Phase)
         {
             case FocusPhase.Focus:
