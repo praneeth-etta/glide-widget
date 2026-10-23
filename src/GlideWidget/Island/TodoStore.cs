@@ -109,6 +109,9 @@ internal sealed partial class TodoStore
         Save();
     }
 
+    /// <summary>Stops waking up for due tasks: the island is closing. The list stays saved.</summary>
+    public void Shutdown() => _dueTimer.Stop();
+
     public void Snooze(TodoItem item, TimeSpan time)
     {
         item.Due = DateTime.Now + time;

@@ -146,6 +146,12 @@ public partial class PanelWindow : Window
     public void Destroy()
     {
         _destroying = true;
+        // Content stops its work (the shelf's folder watcher) only when told the panel closed.
+        if (_isOpen)
+        {
+            _isOpen = false;
+            _content.Closed();
+        }
         Close();
     }
 

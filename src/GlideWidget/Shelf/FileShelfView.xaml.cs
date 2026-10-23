@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -32,6 +33,13 @@ public partial class FileShelfView : UserControl, IPanelContent
 
     // Counting a subfolder's items stops here ("999+ items").
     private const int CountLimit = 999;
+
+    // Subfolder item counts, with the folder's modified time when counted. Adding, removing
+    // or renaming an item inside a folder changes its modified time, so a count is redone
+    // only then, not on every refresh (each open and each change in the browsed folder).
+    // Listing runs on pool threads, hence the concurrent dictionary.
+    private static readonly ConcurrentDictionary<string, (DateTime Modified, string Text)> Counts =
+        new(StringComparer.OrdinalIgnoreCase);
 
     private readonly DispatcherTimer _refreshTimer;
     private readonly DispatcherTimer _messageTimer;
@@ -269,7 +277,7 @@ public partial class FileShelfView : UserControl, IPanelContent
             foreach (var item in items)
             {
                 item.Group = DateGroup(item.Modified, now);
-                item.Detail = item.IsFolder ? ItemCount(item.FullPath, options)
+                item.Detail = item.IsFolder ? ItemCount(item.FullPath, item.Modified, options)
                     : sort == SortOrder.Newest ? RelativeTime(item.Modified, now)
                     : ShelfItem.FormatSize(item.Size);
             }
@@ -281,18 +289,24 @@ public partial class FileShelfView : UserControl, IPanelContent
         }
     }
 
-    private static string? ItemCount(string folder, EnumerationOptions options)
+    private static string? ItemCount(string folder, DateTime modified, EnumerationOptions options)
     {
+        // Hidden items count only when shown, so the setting is part of the key.
+        var key = $"{options.AttributesToSkip}|{folder}";
+        if (Counts.TryGetValue(key, out var cached) && cached.Modified == modified)
+            return cached.Text;
         try
         {
             var count = new DirectoryInfo(folder).EnumerateFileSystemInfos("*", options).Take(CountLimit + 1).Count();
-            return count switch
+            var text = count switch
             {
                 0 => "Empty",
                 1 => "1 item",
                 > CountLimit => $"{CountLimit}+ items",
                 _ => $"{count} items",
             };
+            Counts[key] = (modified, text);
+            return text;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

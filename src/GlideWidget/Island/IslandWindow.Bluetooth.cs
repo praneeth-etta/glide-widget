@@ -6,6 +6,9 @@ namespace GlideWidget.Island;
 /// <summary>The island's Bluetooth devices: connect and battery alerts, and the Home section.</summary>
 public partial class IslandWindow
 {
+    // What the device list shows, so it's rebuilt only when that changes.
+    private string? _homeDevicesShape;
+
     private void SetUpBluetooth()
     {
         _bluetooth.Changed += () =>
@@ -27,6 +30,10 @@ public partial class IslandWindow
     {
         var devices = _bluetooth.Connected;
         HomeDevices.Visibility = devices.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        var shape = string.Join("\n", devices.Select(d => $"{d.Id}|{d.Name}|{d.Battery}"));
+        if (shape == _homeDevicesShape)
+            return;
+        _homeDevicesShape = shape;
         HomeDeviceList.ItemsSource = devices.Select(d =>
         {
             var low = d.Battery <= BluetoothSource.LowBattery;

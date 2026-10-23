@@ -10,6 +10,10 @@
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <!-- The app is mostly idle with a small GC heap: no background GC thread (short pauses
+         instead), and no profiling of hot methods for recompiling (measurements/FINDINGS.md, F12). -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
   </PropertyGroup>
 
   <!-- Tray icons are loaded from files next to the exe. Made by tools\make-icons.ps1. -->

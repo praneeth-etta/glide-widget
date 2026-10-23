@@ -1,8 +1,9 @@
 # Load-then-idle resource test: starts GlideWidget, hovers the island 3x20 times, opens
-# the agenda and the shelf 10 times each, then samples 60 s and 5 min of idle. Prints
-# memory, threads, handles, GDI/USER objects and CPU after each step. Stops any running
-# instance first and moves the mouse. Results go in MEASUREMENTS.md. From WSL:
-#   powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\measure-load.ps1 -Exe <path to GlideWidget.exe>
+# the hub (Ctrl+Alt+Down) and the shelf 10 times each, then samples 60 s and 5 min of
+# idle. Prints memory, threads, handles, GDI/USER objects and CPU after each step.
+# Stops any running instance first and moves the mouse. Results go in MEASUREMENTS.md (same folder),
+# which also says how to prepare a run. From WSL:
+#   powershell.exe -NoProfile -ExecutionPolicy Bypass -File measurements\measure-load.ps1 -Exe <path to GlideWidget.exe>
 param([string]$Exe)
 Add-Type @'
 using System; using System.Runtime.InteropServices;
@@ -41,8 +42,8 @@ foreach ($batch in 1..3) {
 }
 $c0 = $p.TotalProcessorTime.TotalMilliseconds; $t0 = Get-Date
 foreach ($i in 1..10) { [W]::Chord(0x28); Start-Sleep -Milliseconds 900; [W]::Chord(0x28); Start-Sleep -Milliseconds 700 }
-$p.Refresh(); "  cpu while using agenda: {0:0.0}% of one core" -f (100 * ($p.TotalProcessorTime.TotalMilliseconds - $c0) / ((Get-Date) - $t0).TotalMilliseconds)
-Sample "after agenda x10"
+$p.Refresh(); "  cpu while using hub: {0:0.0}% of one core" -f (100 * ($p.TotalProcessorTime.TotalMilliseconds - $c0) / ((Get-Date) - $t0).TotalMilliseconds)
+Sample "after hub x10"
 $c0 = $p.TotalProcessorTime.TotalMilliseconds; $t0 = Get-Date
 foreach ($i in 1..10) { [W]::Chord(0x25); Start-Sleep -Milliseconds 900; [W]::Chord(0x25); Start-Sleep -Milliseconds 700 }
 $p.Refresh(); "  cpu while using shelf: {0:0.0}% of one core" -f (100 * ($p.TotalProcessorTime.TotalMilliseconds - $c0) / ((Get-Date) - $t0).TotalMilliseconds)

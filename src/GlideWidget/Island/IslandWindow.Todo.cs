@@ -14,6 +14,10 @@ public partial class IslandWindow
     private Point _dragStart;
     private TodoItem? _dragItem;
 
+    // What the Home list shows, so it's rebuilt only when that changes. Media events refill
+    // Home often, and rebuilding throws away a hovered or focused row's state.
+    private string? _homeTodoShape;
+
     private static string TodoKey(TodoItem item) => $"todo:{item.Id}";
 
     private void SetUpTodo()
@@ -60,7 +64,14 @@ public partial class IslandWindow
     {
         var open = _todo.OpenCount;
         HomeTodoCount.Text = open == 0 ? "" : $"{open} left";
-        HomeTodoList.ItemsSource = _todo.Items.Where(i => !i.Done).Take(HomeTasks).Select(ToRow).ToList();
+        var items = _todo.Items.Where(i => !i.Done).Take(HomeTasks).ToList();
+        // The date and overdue flags are in it because the due text and colour follow them.
+        var now = DateTime.Now;
+        var shape = $"{now.Date:d}|" + string.Join("\n", items.Select(i => $"{i.Id}|{i.Text}|{i.Done}|{i.Due:o}|{i.Due < now}"));
+        if (shape == _homeTodoShape)
+            return;
+        _homeTodoShape = shape;
+        HomeTodoList.ItemsSource = items.Select(ToRow).ToList();
     }
 
     private void FillTodayTodo()

@@ -172,6 +172,9 @@ internal sealed class FocusTimer
         Changed?.Invoke();
     }
 
+    /// <summary>Stops waking up for good, without raising events: the island is closing.</summary>
+    public void Shutdown() => _end.Stop();
+
     private void Begin(TimeSpan length)
     {
         Length = length;

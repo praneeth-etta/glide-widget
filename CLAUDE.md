@@ -5,7 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Glide Widget: a lightweight Windows 11 overlay (WPF, .NET 10, C#). A top "island" (Dynamic
 Island style) plus side panels that glide in from screen edges; the left panel is a
 pinned-folder file shelf. `PLAN.md` holds the milestones, decisions and their status;
-`MEASUREMENTS.md` logs resource measurements; `IDEAS.md` is a menu of unplanned ideas.
+`measurements/` holds the measurements log, the load test and the performance findings;
+`IDEAS.md` is a menu of unplanned ideas.
 
 ## Environment and commands
 
@@ -27,20 +28,22 @@ powershell.exe -NoProfile -Command "Start-Process 'C:\dev\glide-widget\src\Glide
 - If the exe says "You must install .NET": it only looks in `C:\Program Files\dotnet`.
   `DOTNET_ROOT` must point at the per-user folder; `powershell.exe` started from WSL may
   not see it, so set `$env:DOTNET_ROOT = "$env:LOCALAPPDATA\Microsoft\dotnet"` inline
-  before `Start-Process` (as `tools/measure-load.ps1` does).
+  before `Start-Process` (as `measurements/measure-load.ps1` does).
 - Flags: `--island-demo` (sample meetings and a notification at start), `--slowmo N`
   (stretch animations N times), `--autostart` (only logged).
 - Single instance (named mutex): a second start exits.
 - No test project and no linter. Testing is the loop in `PLAN.md`: build, launch, read the
   log, the user tries it and reports. The tray menu has "Island: sample notification" and
   "Island: sample meeting in 4 min" for trying the island.
-- Measurements: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\measure-load.ps1 -Exe <exe path>`
-  on a Release build; record results in `MEASUREMENTS.md` (newest first).
+- Measurements: `measurements\measure-load.ps1` on a Release build. Follow "How to
+  measure" at the top of `measurements/MEASUREMENTS.md` (conditions, commands, what to
+  record) so runs compare. `measurements/FINDINGS.md` tracks the performance audit.
 - `tools/make-icons.ps1` regenerates `Assets/*.ico`.
 
 Files the app writes:
-- `%LOCALAPPDATA%\GlideWidget\log.txt` (previous run in `log.prev.txt`): read it after
-  every run; it logs state changes, memory at start/ready, and warnings.
+- `%LOCALAPPDATA%\GlideWidget\log.txt`: read it after every run; it logs state changes,
+  memory at start/ready, and warnings. It stays open while the app runs. `log.prev.txt`
+  holds the previous run, or this run's first part once the log passed 5 MB.
 - `%LOCALAPPDATA%\GlideWidget\state.json` (hub tab, Pomodoro lengths) and `todo.json`.
 - `%APPDATA%\GlideWidget\config.json`: the user's settings, edited by hand and reloaded
   from the tray. The app never writes to it except to create it with defaults.

@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Windows.Foundation;
 using Windows.Media.Control;
 
 namespace GlideWidget.Island;
@@ -37,6 +38,9 @@ internal sealed class MediaSource
     private readonly Dictionary<string, Entry> _entries = [];
     private static readonly Dictionary<string, string> AppNames = [];
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
+    private TypedEventHandler<GlobalSystemMediaTransportControlsSessionManager, SessionsChangedEventArgs>? _onSessionsChanged;
+    private TypedEventHandler<GlobalSystemMediaTransportControlsSessionManager, CurrentSessionChangedEventArgs>? _onCurrentSessionChanged;
+    private bool _stopped;
     private DateTime _skippedAt;
 
     public MediaSource(Dispatcher ui) => _ui = ui;
@@ -64,9 +68,14 @@ internal sealed class MediaSource
     {
         try
         {
-            _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-            _manager.SessionsChanged += (_, _) => _ui.BeginInvoke(Sync);
-            _manager.CurrentSessionChanged += (_, _) => _ui.BeginInvoke(() => Changed?.Invoke());
+            var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            if (_stopped)
+                return; // The island closed while Windows was answering.
+            _manager = manager;
+            _onSessionsChanged = (_, _) => _ui.BeginInvoke(Sync);
+            _onCurrentSessionChanged = (_, _) => _ui.BeginInvoke(() => Changed?.Invoke());
+            _manager.SessionsChanged += _onSessionsChanged;
+            _manager.CurrentSessionChanged += _onCurrentSessionChanged;
             Sync();
             Log.Info($"media: {_entries.Count} sessions");
         }
@@ -111,6 +120,45 @@ internal sealed class MediaSource
         }
     }
 
+    /// <summary>Stops listening to Windows for good: the island is closing.</summary>
+    public void Stop()
+    {
+        _stopped = true;
+        if (_manager is not null)
+        {
+            try
+            {
+                _manager.SessionsChanged -= _onSessionsChanged;
+                _manager.CurrentSessionChanged -= _onCurrentSessionChanged;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"media sessions couldn't be let go: {ex.Message}");
+            }
+        }
+        foreach (var entry in _entries.Values)
+            Release(entry);
+        _entries.Clear();
+        _manager = null;
+    }
+
+    /// <summary>
+    /// Removes the handlers from the entry's session. The session holds them and they hold
+    /// the entry (with its art); left subscribed, the pair can outlive the session, as the
+    /// GC can't see past Windows.
+    /// </summary>
+    private static void Release(Entry entry)
+    {
+        try
+        {
+            entry.Unsubscribe();
+        }
+        catch (Exception)
+        {
+            // The session is already gone on Windows' side, and its handlers with it.
+        }
+    }
+
     /// <summary>Matches the entries to the current sessions, subscribing to new ones.</summary>
     private void Sync()
     {
@@ -129,7 +177,8 @@ internal sealed class MediaSource
         var ids = sessions.Select(s => s.SourceAppUserModelId).ToHashSet();
         foreach (var gone in _entries.Keys.Where(id => !ids.Contains(id)).ToList())
         {
-            _entries.Remove(gone);
+            _entries.Remove(gone, out var ended);
+            Release(ended!);
             Log.Info($"media session ended: {AppName(gone)}");
         }
         foreach (var session in sessions)
@@ -138,9 +187,21 @@ internal sealed class MediaSource
                 continue;
             var entry = new Entry(session);
             _entries[session.SourceAppUserModelId] = entry;
-            session.MediaPropertiesChanged += (_, _) => _ui.BeginInvoke(() => Refresh(entry, track: true));
-            session.PlaybackInfoChanged += (_, _) => _ui.BeginInvoke(() => Refresh(entry, track: false));
-            session.TimelinePropertiesChanged += (_, _) => _ui.BeginInvoke(() => Refresh(entry, track: false));
+            TypedEventHandler<GlobalSystemMediaTransportControlsSession, MediaPropertiesChangedEventArgs> onTrack =
+                (_, _) => _ui.BeginInvoke(() => Refresh(entry, track: true));
+            TypedEventHandler<GlobalSystemMediaTransportControlsSession, PlaybackInfoChangedEventArgs> onPlayback =
+                (_, _) => _ui.BeginInvoke(() => Refresh(entry, track: false));
+            TypedEventHandler<GlobalSystemMediaTransportControlsSession, TimelinePropertiesChangedEventArgs> onTimeline =
+                (_, _) => _ui.BeginInvoke(() => Refresh(entry, track: false));
+            session.MediaPropertiesChanged += onTrack;
+            session.PlaybackInfoChanged += onPlayback;
+            session.TimelinePropertiesChanged += onTimeline;
+            entry.Unsubscribe = () =>
+            {
+                session.MediaPropertiesChanged -= onTrack;
+                session.PlaybackInfoChanged -= onPlayback;
+                session.TimelinePropertiesChanged -= onTimeline;
+            };
             Log.Info($"media session: {AppName(session.SourceAppUserModelId)}");
             Refresh(entry, track: true);
         }
@@ -297,5 +358,8 @@ internal sealed class MediaSource
         public ImageSource? Art { get; set; }
         public bool NewTrack { get; set; }
         public MediaSession? Info { get; set; }
+
+        /// <summary>Removes the handlers <see cref="Sync"/> added to the session.</summary>
+        public Action Unsubscribe { get; set; } = () => { };
     }
 }

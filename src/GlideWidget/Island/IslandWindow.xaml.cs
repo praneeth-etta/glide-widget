@@ -89,6 +89,11 @@ public partial class IslandWindow : Window
     private bool _hiddenForFullscreen;
     private double _centerX;
     private int _morphId;
+
+    // The size the shell is animating (or has animated) to.
+    private double _morphWidth = double.NaN;
+    private double _morphHeight = double.NaN;
+
     private string _hotkeyText = "";
 
     internal IslandWindow()
@@ -170,6 +175,13 @@ public partial class IslandWindow : Window
     /// <summary>Closes the island for good (the top panel was disabled in the config).</summary>
     internal void Destroy()
     {
+        // Running timers and source events hold this window: left going, the closed island
+        // would keep updating, and a running focus timer would still chime.
+        foreach (var timer in new[] { _dismissTimer, _hoverLeaveTimer, _meetingTimer, _tick, _musicGraceTimer })
+            timer?.Stop();
+        _timer.Shutdown();
+        _todo.Shutdown();
+        _media.Stop();
         _bluetooth.Stop();
         if (_foregroundHook != IntPtr.Zero)
             UnhookWinEvent(_foregroundHook);
@@ -199,7 +211,10 @@ public partial class IslandWindow : Window
         }
         _notifications.Add(notification);
         if (_notifications.Count > MaxQueued)
+        {
+            _seen.Remove(_notifications[0]);
             _notifications.RemoveAt(0);
+        }
         Log.Info($"island notification: {notification.Source}");
         if (_notifications.Count == 1 || _notifications[0] == notification)
             RestartCountdown();
@@ -213,6 +228,7 @@ public partial class IslandWindow : Window
         var removed = _notifications.RemoveAll(n => n.Key == key) + _missed.RemoveAll(n => n.Key == key);
         if (removed == 0)
             return;
+        _seen.RemoveWhere(n => n.Key == key);
         Log.Info("island notification withdrawn");
         if (_notifications.Count == 0)
             _dismissTimer.Stop();
@@ -733,6 +749,13 @@ public partial class IslandWindow : Window
         var width = next.DesiredSize.Width + border.Left + border.Right;
         var height = next.DesiredSize.Height + border.Top + border.Bottom;
 
+        // Same view, same size (the timer ticking, a media event): its text is already
+        // updated, so don't restart the animations or resize the window.
+        if (previous == next && width == _morphWidth && height == _morphHeight)
+            return;
+        _morphWidth = width;
+        _morphHeight = height;
+
         // While morphing, the window is tall enough for both the old and the new shape (plus
         // the ease's overshoot); once done it shrinks to fit the new one. The compact
         // notification also needs room for its countdown bar below.
@@ -899,6 +922,8 @@ public partial class IslandWindow : Window
         if (msg == WM_SETTINGCHANGE && System.Runtime.InteropServices.Marshal.PtrToStringUni(lParam) == "ImmersiveColorSet")
         {
             Theme.Apply(this, hwnd);
+            // The list rows hold the old theme's brushes; make the next fill rebuild them.
+            _homeTodoShape = _homeDevicesShape = _mediaAppsShape = null;
             Update();
         }
         return IntPtr.Zero;

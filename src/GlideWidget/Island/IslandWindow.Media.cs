@@ -16,6 +16,9 @@ public partial class IslandWindow
     private bool _wasPlaying;
     private string? _selectedMedia;
 
+    // The apps and the selected one, so the app buttons are rebuilt only when these change.
+    private string? _mediaAppsShape;
+
     private void SetUpMedia()
     {
         _musicGraceTimer = new DispatcherTimer(MusicGrace, DispatcherPriority.Normal, (_, _) =>
@@ -129,19 +132,12 @@ public partial class IslandWindow
         MediaPlayer.Visibility = s is null ? Visibility.Collapsed : Visibility.Visible;
 
         // One button per app playing, when there's more than one to choose from.
-        MediaApps.Children.Clear();
         MediaApps.Visibility = sessions.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var session in sessions)
+        var shape = $"{s?.Id}|" + string.Join("\n", sessions.Select(session => $"{session.Id}|{session.App}"));
+        if (shape != _mediaAppsShape)
         {
-            var button = new Button { Content = session.App, Style = (Style)FindResource("TabButton") };
-            SelectButton(button, session.Id == s?.Id);
-            var id = session.Id;
-            button.Click += (_, _) =>
-            {
-                _selectedMedia = id;
-                Update();
-            };
-            MediaApps.Children.Add(button);
+            _mediaAppsShape = shape;
+            FillMediaApps(sessions, s);
         }
         if (s is null)
             return;
@@ -153,6 +149,23 @@ public partial class IslandWindow
         MediaAppName.Text = s.App;
         SetPlayButton(MediaPlayButton, s.Playing);
         FillMediaTimeline();
+    }
+
+    private void FillMediaApps(IReadOnlyList<MediaSession> sessions, MediaSession? selected)
+    {
+        MediaApps.Children.Clear();
+        foreach (var session in sessions)
+        {
+            var button = new Button { Content = session.App, Style = (Style)FindResource("TabButton") };
+            SelectButton(button, session.Id == selected?.Id);
+            var id = session.Id;
+            button.Click += (_, _) =>
+            {
+                _selectedMedia = id;
+                Update();
+            };
+            MediaApps.Children.Add(button);
+        }
     }
 
     /// <summary>The progress bar and times; browsers often report none, and then it hides.</summary>

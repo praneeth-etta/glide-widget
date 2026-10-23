@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.IO;
 using System.Windows.Interop;
+using System.Windows.Media;
 using static GlideWidget.NativeMethods;
 
 namespace GlideWidget;
@@ -30,6 +31,18 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // Before the log starts: a second start would move the running instance's log aside.
+        // It exits without logging, as its lines would land in the middle of that log.
+        _singleInstance = new Mutex(initiallyOwned: true, @"Local\GlideWidget.SingleInstance", out var isFirst);
+        if (!isFirst)
+        {
+            _singleInstance.Dispose();
+            _singleInstance = null;
+            RequestExit();
+            return;
+        }
+
         Log.Init();
         Log.Memory("at start");
         if (e.Args.Contains("--autostart"))
@@ -38,22 +51,16 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
             Log.Error("unhandled exception", args.ExceptionObject as Exception);
 
-        _singleInstance = new Mutex(initiallyOwned: true, @"Local\GlideWidget.SingleInstance", out var isFirst);
-        if (!isFirst)
-        {
-            Log.Warn("another instance is already running, exiting");
-            _singleInstance.Dispose();
-            _singleInstance = null;
-            RequestExit();
-            return;
-        }
-
         var slowIndex = Array.IndexOf(e.Args, "--slowmo");
         if (slowIndex >= 0 && slowIndex + 1 < e.Args.Length && double.TryParse(e.Args[slowIndex + 1], out var slow))
         {
             PanelWindow.SlowMotion = slow;
             Log.Info($"slow motion x{slow}");
         }
+
+        // Draw on the CPU: WPF's Direct3D path cost ~140 MB and 20 threads here for about
+        // the same CPU use (measurements/FINDINGS.md, F2). Must be set before any window.
+        RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
 
         // Invisible top-level window that receives hotkey and tray messages.
         _host = new HwndSource(new HwndSourceParameters("GlideWidgetHost")
@@ -209,9 +216,11 @@ public partial class App : Application
         _host?.Dispose();
         if (_singleInstance is not null)
         {
+            // Close the log before letting go of the mutex, so a new start can move it aside.
+            Log.Info("exit");
+            Log.Close();
             _singleInstance.ReleaseMutex();
             _singleInstance.Dispose();
-            Log.Info("exit");
         }
         base.OnExit(e);
     }

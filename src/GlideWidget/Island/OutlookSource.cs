@@ -178,14 +178,30 @@ internal sealed partial class OutlookSource : IDisposable
             {
                 calendar.IncludeRecurrences = true;
                 calendar.Sort("[Start]");
-                foreach (var item in calendar.Restrict(filter))
+                var found = calendar.Restrict(filter);
+                try
                 {
-                    if (item is Outlook.AppointmentItem a && Shown(a))
+                    // GetFirst/GetNext instead of foreach, which leaves an enumerator open in
+                    // Outlook; Count isn't usable once recurrences are included.
+                    for (object? item = found.GetFirst(); item is not null; item = found.GetNext())
                     {
-                        // The same meeting can be in two of the user's mailboxes.
-                        meetings.TryAdd((a.Subject ?? "", a.Start), ToMeeting(a));
+                        try
+                        {
+                            if (item is Outlook.AppointmentItem a && Shown(a))
+                            {
+                                // The same meeting can be in two of the user's mailboxes.
+                                meetings.TryAdd((a.Subject ?? "", a.Start), ToMeeting(a));
+                            }
+                        }
+                        finally
+                        {
+                            Release(item);
+                        }
                     }
-                    Marshal.ReleaseComObject(item);
+                }
+                finally
+                {
+                    Release(found);
                 }
             }
         }
@@ -236,11 +252,17 @@ internal sealed partial class OutlookSource : IDisposable
     {
         foreach (var id in entryIds.Split(','))
         {
+            object? item = null;
+            object? parent = null;
+            Outlook.Store? store = null;
             try
             {
-                if (_ns?.GetItemFromID(id) is not Outlook.MailItem mail)
+                item = _ns?.GetItemFromID(id);
+                if (item is not Outlook.MailItem mail)
                     continue;
-                var mailbox = (mail.Parent as Outlook.MAPIFolder)?.Store?.DisplayName;
+                parent = mail.Parent;
+                store = (parent as Outlook.MAPIFolder)?.Store;
+                var mailbox = store?.DisplayName;
                 var preview = FirstLine(mail.Body);
                 var text = string.IsNullOrEmpty(preview) ? mail.Subject ?? "" : $"{mail.Subject} — {preview}";
                 Notify(new IslandNotification(
@@ -253,6 +275,12 @@ internal sealed partial class OutlookSource : IDisposable
             catch (COMException ex)
             {
                 Log.Warn($"outlook couldn't read new mail: 0x{ex.HResult:X8}");
+            }
+            finally
+            {
+                Release(store);
+                Release(parent);
+                Release(item);
             }
         }
     }
@@ -305,18 +333,19 @@ internal sealed partial class OutlookSource : IDisposable
             return;
         try
         {
-            foreach (Outlook.Reminder reminder in _reminders)
+            var handled = false;
+            ForEachVisibleReminder((reminder, id) =>
             {
-                if (!reminder.IsVisible || EntryId(reminder.Item) != entryId)
-                    continue;
+                if (id != entryId)
+                    return false;
                 if (snooze)
                     reminder.Snooze(5);
                 else
                     reminder.Dismiss();
-                Log.Info($"outlook reminder {(snooze ? "snoozed" : "dismissed")}");
-                return;
-            }
-            Log.Info("outlook reminder already handled");
+                handled = true;
+                return true;
+            });
+            Log.Info(handled ? $"outlook reminder {(snooze ? "snoozed" : "dismissed")}" : "outlook reminder already handled");
         }
         catch (COMException ex)
         {
@@ -332,11 +361,12 @@ internal sealed partial class OutlookSource : IDisposable
         var visible = new HashSet<string>();
         try
         {
-            foreach (Outlook.Reminder reminder in _reminders)
+            ForEachVisibleReminder((_, id) =>
             {
-                if (reminder.IsVisible && EntryId(reminder.Item) is string id)
+                if (id is not null)
                     visible.Add(id);
-            }
+                return false;
+            });
         }
         catch (COMException ex)
         {
@@ -353,9 +383,11 @@ internal sealed partial class OutlookSource : IDisposable
     /// <summary>Opens the item in Outlook, called from the UI thread.</summary>
     private Action OpenItem(string entryId) => () => _com?.BeginInvoke(() =>
     {
+        object? item = null;
         try
         {
-            switch (_ns?.GetItemFromID(entryId))
+            item = _ns?.GetItemFromID(entryId);
+            switch (item)
             {
                 case Outlook.MailItem mail: mail.Display(); break;
                 case Outlook.AppointmentItem appointment: appointment.Display(); break;
@@ -367,7 +399,47 @@ internal sealed partial class OutlookSource : IDisposable
         {
             Log.Warn($"outlook couldn't open the item: 0x{ex.HResult:X8}");
         }
+        finally
+        {
+            Release(item);
+        }
     });
+
+    /// <summary>
+    /// Calls <paramref name="visit"/> with each reminder showing in Outlook and its item's
+    /// EntryID, releasing both after each; stops when <paramref name="visit"/> returns true.
+    /// </summary>
+    private void ForEachVisibleReminder(Func<Outlook.Reminder, string?, bool> visit)
+    {
+        for (var i = 1; i <= _reminders!.Count; i++)
+        {
+            var reminder = _reminders[i];
+            object? item = null;
+            try
+            {
+                if (!reminder.IsVisible)
+                    continue;
+                item = reminder.Item;
+                if (visit(reminder, EntryId(item)))
+                    return;
+            }
+            finally
+            {
+                Release(item);
+                Release(reminder);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Lets Outlook free its side of the object now. Left to the GC, it can stay open in
+    /// Outlook for hours, as this app makes little garbage.
+    /// </summary>
+    private static void Release(object? comObject)
+    {
+        if (comObject is not null && Marshal.IsComObject(comObject))
+            Marshal.ReleaseComObject(comObject);
+    }
 
     private static string FirstLine(string? body)
     {
