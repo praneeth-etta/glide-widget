@@ -417,15 +417,16 @@
                 <StackPanel x:Name="HubView" Width="560" Background="Transparent" Visibility="Collapsed">
                     <DockPanel Margin="12,12,12,0">
                         <Button x:Name="CloseHubButton" Content="&#xE711;" DockPanel.Dock="Right" Style="{StaticResource RoundIconButton}" ToolTip="Close (Esc)" />
+                        <!-- The hub's shortcuts are in these tooltips and the close button's. -->
                         <StackPanel x:Name="HubTabs" Orientation="Horizontal">
-                            <Button x:Name="HomeTabButton" Content="Home" Style="{StaticResource TabButton}" />
-                            <Button x:Name="TodayTabButton" Content="Today" Style="{StaticResource TabButton}" />
-                            <Button x:Name="FocusTabButton" Content="Focus" Style="{StaticResource TabButton}" />
-                            <Button x:Name="MediaTabButton" Content="Media" Style="{StaticResource TabButton}" />
+                            <Button x:Name="HomeTabButton" Content="Home" Style="{StaticResource TabButton}" ToolTip="Ctrl+Tab or ← → to switch tabs" />
+                            <Button x:Name="TodayTabButton" Content="Today" Style="{StaticResource TabButton}" ToolTip="Ctrl+Tab or ← → to switch tabs" />
+                            <Button x:Name="FocusTabButton" Content="Focus" Style="{StaticResource TabButton}" ToolTip="Ctrl+Tab or ← → to switch tabs" />
+                            <Button x:Name="MediaTabButton" Content="Media" Style="{StaticResource TabButton}" ToolTip="Ctrl+Tab or ← → to switch tabs" />
                         </StackPanel>
                     </DockPanel>
 
-                    <Grid Margin="16,14,16,0">
+                    <Grid Margin="16,14,16,16">
                         <!-- Home: a little of everything. -->
                         <StackPanel x:Name="HomeTab">
                             <TextBlock Style="{StaticResource SectionLabel}" Text="Next up" />
@@ -511,7 +512,7 @@
                                 <TextBlock Margin="0" Style="{StaticResource SectionLabel}" Text="To-do" />
                             </DockPanel>
                             <ItemsControl x:Name="HomeTodoList" ItemTemplate="{StaticResource TodoTemplate}" />
-                            <TextBox x:Name="HomeTodoAdd" Margin="0,6,0,0" Style="{StaticResource AddBox}" Tag="Add a task (e.g. Send invoice @15:00)" />
+                            <TextBox x:Name="HomeTodoAdd" Margin="0,6,0,0" Style="{StaticResource AddBox}" Tag="Add a task" />
 
                             <StackPanel x:Name="HomeDevices">
                                 <TextBlock Margin="0,16,0,4" Style="{StaticResource SectionLabel}" Text="Devices" />
@@ -568,7 +569,7 @@
                             <ScrollViewer MaxHeight="252" VerticalScrollBarVisibility="Auto">
                                 <ItemsControl x:Name="TodayTodoList" Margin="6,0" ItemTemplate="{StaticResource TodoTemplate}" />
                             </ScrollViewer>
-                            <TextBox x:Name="TodayTodoAdd" Margin="0,6,0,0" Style="{StaticResource AddBox}" Tag="Add a task (e.g. Send invoice @15:00)" />
+                            <TextBox x:Name="TodayTodoAdd" Margin="0,6,0,0" Style="{StaticResource AddBox}" Tag="Add a task" />
                         </StackPanel>
 
                         <!-- Focus: the time left, the whole Pomodoro cycle as a timeline, and its settings. -->
@@ -672,12 +673,6 @@
                                        TextWrapping="Wrap" />
                         </StackPanel>
                     </Grid>
-
-                    <TextBlock x:Name="HubHint"
-                               Margin="0,12,0,14"
-                               HorizontalAlignment="Center"
-                               FontSize="12"
-                               Foreground="{DynamicResource TextTertiary}" />
                 </StackPanel>
             </Grid>
         </Border>

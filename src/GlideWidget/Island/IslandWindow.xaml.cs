@@ -403,7 +403,7 @@ public partial class IslandWindow : Window
         TodayTab.Visibility = _hubTab == HubTab.Today ? Visibility.Visible : Visibility.Collapsed;
         FocusTab.Visibility = _hubTab == HubTab.Focus ? Visibility.Visible : Visibility.Collapsed;
         MediaTab.Visibility = _hubTab == HubTab.Media ? Visibility.Visible : Visibility.Collapsed;
-        HubHint.Text = $"{_hotkeyText} or Esc to close · Ctrl+Tab for the next tab";
+        CloseHubButton.ToolTip = $"Close (Esc or {_hotkeyText})";
         switch (_hubTab)
         {
             case HubTab.Home: FillHome(); break;
