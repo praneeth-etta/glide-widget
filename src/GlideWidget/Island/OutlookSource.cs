@@ -32,12 +32,19 @@ internal sealed partial class OutlookSource : IDisposable
 
     // Calendar Items collections must stay referenced, or their change events stop firing.
     private readonly List<Outlook.Items> _calendars = [];
+    private Outlook.Reminders? _reminders;
+
+    // Reminders shown in the island (by item EntryID), so one handled in Outlook can be taken back.
+    private readonly HashSet<string> _shownReminders = [];
 
     /// <summary>Today's meetings (on the UI thread), and a note for when there are none to show.</summary>
     public event Action<IReadOnlyList<IslandMeeting>, string?>? MeetingsChanged;
 
     /// <summary>New mail or a reminder (on the UI thread).</summary>
     public event Action<IslandNotification>? Notified;
+
+    /// <summary>A notification's <see cref="IslandNotification.Key"/> that no longer applies (on the UI thread).</summary>
+    public event Action<string>? Withdrawn;
 
     public OutlookSource(Dispatcher ui)
     {
@@ -90,6 +97,12 @@ internal sealed partial class OutlookSource : IDisposable
             var events = (Outlook.ApplicationEvents_11_Event)_app;
             events.NewMailEx += OnNewMail;
             events.Reminder += OnReminder;
+            // Snoozed or dismissed in Outlook's own reminder window: the island's copy goes too.
+            _reminders = _app.Reminders;
+            var reminderEvents = (Outlook.ReminderCollectionEvents_Event)_reminders;
+            reminderEvents.ReminderChange += _ => CheckShownReminders();
+            reminderEvents.ReminderRemove += CheckShownReminders;
+            reminderEvents.Snooze += _ => CheckShownReminders();
             events.Quit += () => _com!.BeginInvoke(() =>
             {
                 Log.Info("outlook closed");
@@ -125,6 +138,10 @@ internal sealed partial class OutlookSource : IDisposable
     private void Disconnect(bool report)
     {
         _calendars.Clear();
+        _reminders = null;
+        foreach (var id in _shownReminders)
+            Withdraw(ReminderKey(id));
+        _shownReminders.Clear();
         _ns = null;
         _app = null;
         _reloadTimer?.Stop();
@@ -244,23 +261,94 @@ internal sealed partial class OutlookSource : IDisposable
     {
         try
         {
-            var (subject, when, id) = item switch
+            var (subject, when) = item switch
             {
-                Outlook.AppointmentItem a => (a.Subject, $"at {a.Start:t}", a.EntryID),
-                Outlook.MailItem m => (m.Subject, "follow up", m.EntryID),
-                Outlook.TaskItem t => (t.Subject, t.DueDate.Year < 4000 ? $"due {t.DueDate:d}" : "task", t.EntryID),
-                _ => ((string?)null, "", (string?)null),
+                Outlook.AppointmentItem a => (a.Subject, $"Meeting at {a.Start:t}"),
+                Outlook.MailItem m => (m.Subject, "Follow up"),
+                Outlook.TaskItem t => (t.Subject, t.DueDate.Year < 4000 ? $"Task due {t.DueDate:d}" : "Task"),
+                _ => ((string?)null, ""),
             };
-            if (subject is null)
+            if (subject is null || EntryId(item) is not string id)
                 return;
-            Notify(new IslandNotification("Reminder", "Outlook · Reminder", $"{subject} {when}", DateTime.Now,
-                id is null ? null : OpenItem(id)));
+            _shownReminders.Add(id);
+            Notify(new IslandNotification(subject, "Outlook · Reminder", when, DateTime.Now, OpenItem(id),
+                Glyph: "\uE7ED",
+                Actions:
+                [
+                    new("Snooze", HandleReminder(id, snooze: true)),
+                    new("Dismiss", HandleReminder(id, snooze: false), Primary: true),
+                ],
+                Sticky: true,
+                Key: ReminderKey(id)));
         }
         catch (COMException ex)
         {
             Log.Warn($"outlook couldn't read a reminder: 0x{ex.HResult:X8}");
         }
     }
+
+    private static string? EntryId(object item) => item switch
+    {
+        Outlook.AppointmentItem a => a.EntryID,
+        Outlook.MailItem m => m.EntryID,
+        Outlook.TaskItem t => t.EntryID,
+        _ => null,
+    };
+
+    private static string ReminderKey(string entryId) => $"outlook-reminder:{entryId}";
+
+    /// <summary>Snoozes (5 minutes) or dismisses the item's reminder, called from the UI thread.</summary>
+    private Action HandleReminder(string entryId, bool snooze) => () => _com?.BeginInvoke(() =>
+    {
+        _shownReminders.Remove(entryId);
+        if (_reminders is null)
+            return;
+        try
+        {
+            foreach (Outlook.Reminder reminder in _reminders)
+            {
+                if (!reminder.IsVisible || EntryId(reminder.Item) != entryId)
+                    continue;
+                if (snooze)
+                    reminder.Snooze(5);
+                else
+                    reminder.Dismiss();
+                Log.Info($"outlook reminder {(snooze ? "snoozed" : "dismissed")}");
+                return;
+            }
+            Log.Info("outlook reminder already handled");
+        }
+        catch (COMException ex)
+        {
+            Log.Warn($"outlook couldn't {(snooze ? "snooze" : "dismiss")} the reminder: 0x{ex.HResult:X8}");
+        }
+    });
+
+    /// <summary>Takes back island reminders that are no longer showing in Outlook.</summary>
+    private void CheckShownReminders() => _com?.BeginInvoke(() =>
+    {
+        if (_reminders is null || _shownReminders.Count == 0)
+            return;
+        var visible = new HashSet<string>();
+        try
+        {
+            foreach (Outlook.Reminder reminder in _reminders)
+            {
+                if (reminder.IsVisible && EntryId(reminder.Item) is string id)
+                    visible.Add(id);
+            }
+        }
+        catch (COMException ex)
+        {
+            Log.Warn($"outlook couldn't read reminders: 0x{ex.HResult:X8}");
+            return;
+        }
+        foreach (var id in _shownReminders.Where(id => !visible.Contains(id)).ToList())
+        {
+            _shownReminders.Remove(id);
+            Withdraw(ReminderKey(id));
+        }
+    });
 
     /// <summary>Opens the item in Outlook, called from the UI thread.</summary>
     private Action OpenItem(string entryId) => () => _com?.BeginInvoke(() =>
@@ -292,6 +380,12 @@ internal sealed partial class OutlookSource : IDisposable
 
     private void Report(IReadOnlyList<IslandMeeting> meetings, string? note) =>
         _ui.BeginInvoke(() => MeetingsChanged?.Invoke(meetings, note));
+
+    private void Withdraw(string key)
+    {
+        Log.Info("outlook notification withdrawn");
+        _ui.BeginInvoke(() => Withdrawn?.Invoke(key));
+    }
 
     private void Notify(IslandNotification notification)
     {

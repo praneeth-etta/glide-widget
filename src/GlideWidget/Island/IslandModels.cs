@@ -1,12 +1,28 @@
 namespace GlideWidget.Island;
 
+/// <summary>A button on a notification (Snooze, Dismiss, ...). Running it also clears the notification.</summary>
+internal sealed record IslandAction(string Label, Action Run, bool Primary = false);
+
 /// <summary>Something that just happened, shown briefly in the island (new mail, a reminder, ...).</summary>
+/// <param name="Glyph">A Segoe Fluent Icons glyph shown instead of the sender's initials.</param>
+/// <param name="Sticky">Stays until acted on instead of going away after a few seconds.</param>
+/// <param name="Key">Lets the source take the notification back (e.g. a reminder dismissed in Outlook).</param>
+/// <param name="Image">A picture shown instead of the glyph or initials (album art).</param>
+/// <param name="Transient">Only matters right now (track changed, device connected): not kept as unseen.</param>
+/// <param name="Warning">Shown in the warning colour (battery low).</param>
 internal sealed record IslandNotification(
     string Title,
     string Source,
     string Text,
     DateTime Time,
-    Action? Open = null);
+    Action? Open = null,
+    string? Glyph = null,
+    IReadOnlyList<IslandAction>? Actions = null,
+    bool Sticky = false,
+    string? Key = null,
+    System.Windows.Media.ImageSource? Image = null,
+    bool Transient = false,
+    bool Warning = false);
 
 /// <summary>A meeting on today's calendar.</summary>
 internal sealed record IslandMeeting(

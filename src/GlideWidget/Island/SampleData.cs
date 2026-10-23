@@ -9,13 +9,21 @@ internal static class SampleData
     [
         ("Priya Sharma", "Outlook · Inbox", "Can you share the Q3 deck before 3? I want to walk the team through the revenue section before the review."),
         ("Arjun Mehta", "Outlook · Inbox", "Invoice 0412 is approved. I've forwarded it to finance, nothing else needed from you."),
-        ("Reminder", "Outlook · Calendar", "Design sync starts in 15 minutes."),
+        ("Design sync", "Outlook · Reminder", "Meeting at 11:00"),
     ];
 
     public static IslandNotification NextNotification()
     {
         var (title, source, text) = Notifications[_next++ % Notifications.Length];
-        return new IslandNotification(title, source, text, DateTime.Now, () => Log.Info($"island sample: open \"{title}\""));
+        Action open = () => Log.Info($"island sample: open \"{title}\"");
+        if (!source.EndsWith("Reminder", StringComparison.Ordinal))
+            return new IslandNotification(title, source, text, DateTime.Now, open);
+        return new IslandNotification(title, source, text, DateTime.Now, open, Glyph: "", Sticky: true,
+            Actions:
+            [
+                new("Snooze", () => Log.Info("island sample: snooze")),
+                new("Dismiss", () => Log.Info("island sample: dismiss"), Primary: true),
+            ]);
     }
 
     /// <summary>Today's sample agenda; <paramref name="soonMinutes"/> sets when the next meeting starts.</summary>

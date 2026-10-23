@@ -165,11 +165,12 @@ public partial class App : Application
             _outlook = new Island.OutlookSource(Dispatcher);
             _outlook.MeetingsChanged += (meetings, note) => _island?.SetMeetings(meetings, note);
             _outlook.Notified += notification => _island?.ShowNotification(notification);
+            _outlook.Withdrawn += key => _island?.Withdraw(key);
             _outlook.Start();
         }
         _island.Configure(panelSettings);
         var hotkey = panelSettings.Hotkey;
-        if (!_hotkeys!.Register(hotkey.Text, hotkey.Modifiers, hotkey.VirtualKey, _island.ToggleAgenda))
+        if (!_hotkeys!.Register(hotkey.Text, hotkey.Modifiers, hotkey.VirtualKey, _island.ToggleHub))
             unavailable.Add(hotkey.Text);
     }
 

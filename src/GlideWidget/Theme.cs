@@ -14,7 +14,7 @@ internal static class Theme
         "PanelBackground", "PanelForeground", "TextSecondary", "TextTertiary", "InputBackground", "InputBorder", "InputSolid",
         "ItemHover", "ItemSelected", "ScrollThumb", "MenuBackground", "MenuBorder", "FocusBorder", "Divider",
         "Sheet", "Accent", "AccentSoft", "OnAccent", "Danger", "DangerSoft", "DangerFill",
-        "IslandBackground", "IslandStroke", "IslandChip", "IslandGrip", "IslandTrack",
+        "IslandBackground", "IslandStroke", "IslandChip", "IslandGrip", "IslandTrack", "IslandCard", "IslandCardStroke",
     ];
 
     public static ThemeMode Mode { get; set; } = ThemeMode.System;
@@ -67,6 +67,8 @@ internal static class Theme
         window.Resources["IslandChip"] = Brush(light ? "#0F000000" : "#1FFFFFFF");
         window.Resources["IslandGrip"] = Brush(light ? "#38000000" : "#47FFFFFF");
         window.Resources["IslandTrack"] = Brush(light ? "#1A000000" : "#26FFFFFF");
+        window.Resources["IslandCard"] = Brush(light ? "#09000000" : "#0DFFFFFF");
+        window.Resources["IslandCardStroke"] = Brush(light ? "#0D000000" : "#0FFFFFFF");
         Log.Info($"theme {(light ? "light" : "dark")} applied to {window.Title}, accent {accent}");
     }
 

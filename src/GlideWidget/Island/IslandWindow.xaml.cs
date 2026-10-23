@@ -13,9 +13,9 @@ using static GlideWidget.NativeMethods;
 namespace GlideWidget.Island;
 
 /// <summary>
-/// The top island: a small pill at the top of the screen that grows to show a new
-/// notification, a meeting about to start, or (on demand) today's agenda. One transparent
-/// window; only the island shape is drawn, so clicks elsewhere pass through.
+/// The top island: a small tab at the top edge of the screen that grows to show a new
+/// notification, a meeting about to start, or (on demand) the hub with its tabs. One
+/// transparent window; only the island shape is drawn, so clicks elsewhere pass through.
 /// </summary>
 public partial class IslandWindow : Window
 {
@@ -23,24 +23,52 @@ public partial class IslandWindow : Window
     {
         Idle,
         Pending,
+        Glyph,
+        Timer,
+        Media,
         Peek,
         Compact,
         Expanded,
         Live,
-        Agenda,
+        Hub,
+    }
+
+    private enum HubTab
+    {
+        Home,
+        Today,
+        Focus,
+        Media,
+    }
+
+    /// <summary>What the small second island beside the main one shows.</summary>
+    private enum SideKind
+    {
+        None,
+        Timer,
+        Music,
     }
 
     // A meeting shows as "live" from this long before its start until this long after.
     private static readonly TimeSpan LiveBefore = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan LiveAfter = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan NotificationTime = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan NotificationTime = TimeSpan.FromSeconds(4);
     private const int MaxQueued = 5;
+
+    // While the hub is open the window keeps at least this height (about the tallest tab),
+    // so switching tabs only animates the island, never resizes the window.
+    private const double HubWindowHeight = 760;
     private const int MaxMissed = 9;
 
     private readonly IntPtr _hwnd;
     private readonly DispatcherTimer _dismissTimer;
     private readonly DispatcherTimer _hoverLeaveTimer;
     private readonly DispatcherTimer _meetingTimer;
+    private readonly FocusTimer _timer;
+    private readonly TodoStore _todo;
+    private readonly MediaSource _media;
+    private readonly BluetoothSource _bluetooth;
+    private SideKind _side;
     private readonly List<IslandNotification> _notifications = [];
 
     // Notifications that went away on their own (or arrived during full screen) without
@@ -55,7 +83,9 @@ public partial class IslandWindow : Window
     private FrameworkElement? _shown;
     private View _view = View.Idle;
     private bool _hovering;
-    private bool _agendaOpen;
+    private bool _hubOpen;
+    private HubTab _hubTab;
+    private readonly IslandState _state = IslandState.Load();
     private bool _hiddenForFullscreen;
     private double _centerX;
     private int _morphId;
@@ -71,7 +101,7 @@ public partial class IslandWindow : Window
         _hoverLeaveTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Normal, (_, _) =>
         {
             _hoverLeaveTimer!.Stop();
-            if (Shell.IsMouseOver || EdgeHit.IsMouseOver)
+            if (Shell.IsMouseOver || EdgeHit.IsMouseOver || Side.IsMouseOver)
                 return;
             _hovering = false;
             ResumeCountdown();
@@ -81,31 +111,46 @@ public partial class IslandWindow : Window
         // Fires only at the next moment something changes (a meeting going live, the countdown ticking).
         _meetingTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher);
         _meetingTimer.Tick += (_, _) => Update();
+        // The hub opens where it was last left, also after a restart.
+        _hubTab = Enum.TryParse<HubTab>(_state.HubTab, out var lastTab) ? lastTab : HubTab.Home;
+        _timer = new FocusTimer(Dispatcher);
+        _todo = new TodoStore(Dispatcher);
+        _media = new MediaSource(Dispatcher);
+        _bluetooth = new BluetoothSource(Dispatcher);
+        SetUpFocus();
+        SetUpTodo();
+        SetUpMedia();
+        SetUpBluetooth();
 
         Shell.MouseEnter += (_, _) => OnHoverStart();
         Shell.MouseLeave += (_, _) => _hoverLeaveTimer.Start();
         Shell.SizeChanged += (_, _) => UpdateShape();
+        Side.MouseEnter += (_, _) => OnHoverStart();
+        Side.MouseLeave += (_, _) => _hoverLeaveTimer.Start();
+        Side.MouseLeftButtonUp += (_, _) => OpenHub(_side == SideKind.Music ? HubTab.Media : HubTab.Focus);
+        GlyphView.MouseLeftButtonUp += (_, _) => OpenHub(_timer.IsActive ? HubTab.Focus : HubTab.Media);
+        TimerView.MouseLeftButtonUp += (_, _) => OpenHub(HubTab.Focus);
         EdgeHit.MouseEnter += (_, _) => OnHoverStart();
         EdgeHit.MouseLeave += (_, _) => _hoverLeaveTimer.Start();
         EdgeHit.MouseLeftButtonUp += (_, _) => OnTabClick();
         IdleView.MouseLeftButtonUp += (_, _) => OnTabClick();
         PendingView.MouseLeftButtonUp += (_, _) => OnTabClick();
-        PeekView.MouseLeftButtonUp += (_, _) => OpenAgenda();
+        PeekView.MouseLeftButtonUp += (_, _) => OpenHub();
         CompactView.MouseLeftButtonUp += (_, _) => OpenNotification();
         OpenButton.Click += (_, _) => OpenNotification();
         DismissButton.Click += (_, _) => DismissNotification();
         JoinButton.Click += (_, _) => Join(LiveMeeting());
+        LiveView.MouseLeftButtonUp += (_, _) => OpenHub(HubTab.Today);
         LiveView.MouseRightButtonUp += (_, _) => DismissLive();
-        CloseAgendaButton.Click += (_, _) => CloseAgenda();
-        Deactivated += (_, _) => CloseAgenda();
-        PreviewKeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Escape)
-            {
-                CloseAgenda();
-                e.Handled = true;
-            }
-        };
+        CloseHubButton.Click += (_, _) => CloseHub();
+        HomeTabButton.Click += (_, _) => SelectTab(HubTab.Home);
+        TodayTabButton.Click += (_, _) => SelectTab(HubTab.Today);
+        FocusTabButton.Click += (_, _) => SelectTab(HubTab.Focus);
+        MediaTabButton.Click += (_, _) => SelectTab(HubTab.Media);
+        HomeJoinButton.Click += (_, _) => Join(NextMeeting());
+        HomeMoreButton.Click += (_, _) => SelectTab(HubTab.Today);
+        Deactivated += (_, _) => CloseHub();
+        PreviewKeyDown += OnKeyDown;
 
         _foregroundChanged = (_, _, _, _, _, _, _) => CheckFullscreen();
         // Creating the handle now raises SourceInitialized right away, so set up directly.
@@ -125,26 +170,29 @@ public partial class IslandWindow : Window
     /// <summary>Closes the island for good (the top panel was disabled in the config).</summary>
     internal void Destroy()
     {
+        _bluetooth.Stop();
         if (_foregroundHook != IntPtr.Zero)
             UnhookWinEvent(_foregroundHook);
         _foregroundHook = IntPtr.Zero;
         Close();
     }
 
-    /// <summary>The top panel's hotkey: opens or closes today's agenda.</summary>
-    internal void ToggleAgenda()
+    /// <summary>The top panel's hotkey: opens the hub on its last tab, or closes it.</summary>
+    internal void ToggleHub()
     {
-        if (_agendaOpen)
-            CloseAgenda();
+        if (_hubOpen)
+            CloseHub();
         else
-            OpenAgenda();
+            OpenHub();
     }
 
     internal void ShowNotification(IslandNotification notification)
     {
         if (_hiddenForFullscreen)
         {
-            // Nobody can see it now; it waits behind the edge tab.
+            // Nobody can see it now; it waits behind the edge tab, unless it only mattered now.
+            if (notification.Transient)
+                return;
             AddMissed(notification);
             Log.Info($"island notification held during full screen: {notification.Source}");
             return;
@@ -154,6 +202,21 @@ public partial class IslandWindow : Window
             _notifications.RemoveAt(0);
         Log.Info($"island notification: {notification.Source}");
         if (_notifications.Count == 1 || _notifications[0] == notification)
+            RestartCountdown();
+        Update();
+    }
+
+    /// <summary>The source took a notification back (e.g. a reminder handled in Outlook).</summary>
+    internal void Withdraw(string key)
+    {
+        var first = _notifications.FirstOrDefault();
+        var removed = _notifications.RemoveAll(n => n.Key == key) + _missed.RemoveAll(n => n.Key == key);
+        if (removed == 0)
+            return;
+        Log.Info("island notification withdrawn");
+        if (_notifications.Count == 0)
+            _dismissTimer.Stop();
+        else if (_notifications[0] != first)
             RestartCountdown();
         Update();
     }
@@ -172,12 +235,17 @@ public partial class IslandWindow : Window
 
     private View Choose()
     {
-        if (_agendaOpen)
-            return View.Agenda;
+        if (_hubOpen)
+            return View.Hub;
         if (_notifications.Count > 0)
             return _hovering ? View.Expanded : View.Compact;
         if (LiveMeeting() is not null)
             return View.Live;
+        // A running timer or music stays in sight as a glyph; hovering grows it into its
+        // controls (music needs the room, so it gets the big pill and the timer the small one).
+        var music = MusicLive();
+        if (_timer.IsActive || music)
+            return !_hovering ? View.Glyph : music ? View.Media : View.Timer;
         if (_hovering)
             return View.Peek;
         return _missed.Count > 0 ? View.Pending : View.Idle;
@@ -188,14 +256,31 @@ public partial class IslandWindow : Window
         var view = Choose();
         switch (view)
         {
-            case View.Pending: PendingCount.Text = _missed.Count > MaxMissed - 1 ? $"{MaxMissed}+" : _missed.Count.ToString(); break;
+            case View.Pending: PendingCount.Text = MissedCount(); break;
+            case View.Glyph: FillGlyph(); break;
+            case View.Timer: FillTimer(); break;
+            case View.Media: FillMediaPill(); break;
             case View.Peek: FillPeek(); break;
             case View.Compact: FillCompact(); break;
             case View.Expanded: FillExpanded(); break;
             case View.Live: FillLive(); break;
-            case View.Agenda: FillAgenda(); break;
+            case View.Hub: FillHub(); break;
         }
-        Countdown.Visibility = view == View.Compact ? Visibility.Visible : Visibility.Collapsed;
+        Countdown.Visibility = view == View.Compact && !_notifications[0].Sticky ? Visibility.Visible : Visibility.Collapsed;
+        // The second most important live thing sits beside the main pill as a small island.
+        _side = view switch
+        {
+            View.Live when _timer.IsActive => SideKind.Timer,
+            View.Live when MusicLive() => SideKind.Music,
+            View.Media when _timer.IsActive => SideKind.Timer,
+            _ => SideKind.None,
+        };
+        Side.Visibility = _side == SideKind.None ? Visibility.Collapsed : Visibility.Visible;
+        SideTimer.Visibility = _side == SideKind.Timer ? Visibility.Visible : Visibility.Collapsed;
+        if (_side == SideKind.Timer)
+            FillSideTimer();
+        else if (_side == SideKind.Music)
+            FillSideMusic();
         if (view != _view)
             Log.Info($"island {_view} -> {view}");
         _view = view;
@@ -203,14 +288,20 @@ public partial class IslandWindow : Window
         {
             View.Idle => IdleView,
             View.Pending => PendingView,
+            View.Glyph => GlyphView,
+            View.Timer => TimerView,
+            View.Media => MediaView,
             View.Peek => PeekView,
             View.Compact => CompactView,
             View.Expanded => ExpandedView,
             View.Live => LiveView,
-            _ => AgendaView,
+            _ => HubView,
         });
         ScheduleMeetingCheck();
+        UpdateTick();
     }
+
+    private string MissedCount() => _missed.Count > MaxMissed - 1 ? $"{MaxMissed}+" : _missed.Count.ToString();
 
     private void FillPeek()
     {
@@ -227,12 +318,15 @@ public partial class IslandWindow : Window
     private void FillCompact()
     {
         var n = _notifications[0];
-        SetAvatar(CompactAvatar, CompactInitials, n.Title);
+        SetIcon(CompactAvatar, CompactInitials, CompactGlyph, CompactArt, n);
         CompactTitle.Text = n.Title;
         CompactSource.Text = $"{n.Source.Split(" · ")[0]} · {Ago(n.Time)}";
         CompactText.Text = OneLine(n.Text);
         CompactMoreText.Text = $"+{_notifications.Count - 1}";
         CompactMore.Visibility = _notifications.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        // Room for the actions: the title and text give way.
+        CompactTitle.MaxWidth = n.Actions is { Count: > 0 } ? 150 : 260;
+        FillActions(CompactActions, n, keep: 0);
     }
 
     private void FillExpanded()
@@ -240,11 +334,13 @@ public partial class IslandWindow : Window
         // Expanded means the user is looking: none of these count as missed any more.
         _seen.UnionWith(_notifications);
         var n = _notifications[0];
-        SetAvatar(ExpandedAvatar, ExpandedInitials, n.Title);
+        SetIcon(ExpandedAvatar, ExpandedInitials, ExpandedGlyph, ExpandedArt, n);
         ExpandedTitle.Text = n.Title;
         ExpandedSource.Text = $"{n.Source} · {Ago(n.Time)}";
         ExpandedText.Text = n.Text;
         OpenButton.Content = $"Open in {n.Source.Split(" · ")[0]}";
+        OpenButton.Visibility = n.Open is null ? Visibility.Collapsed : Visibility.Visible;
+        FillActions(ExpandedActions, n, keep: 1);
         var more = _notifications.Skip(1).ToList();
         ExpandedMore.Visibility = more.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ExpandedBottomGap.Visibility = more.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -273,12 +369,94 @@ public partial class IslandWindow : Window
         JoinButton.Visibility = meeting.JoinUrl is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void FillAgenda()
+    /// <summary>Notification buttons after the first <paramref name="keep"/> children of the panel.</summary>
+    private void FillActions(Panel panel, IslandNotification n, int keep)
+    {
+        while (panel.Children.Count > keep)
+            panel.Children.RemoveAt(keep);
+        foreach (var action in n.Actions ?? [])
+        {
+            var button = new Button
+            {
+                Content = action.Label,
+                Margin = new Thickness(panel.Children.Count > 0 ? 6 : 0, 0, 0, 0),
+                Style = (Style)FindResource("PillButton"),
+            };
+            if (action.Primary)
+            {
+                button.SetResourceReference(BackgroundProperty, "Accent");
+                button.SetResourceReference(ForegroundProperty, "OnAccent");
+                button.FontWeight = FontWeights.SemiBold;
+            }
+            button.Click += (_, _) => RunAction(n, action);
+            panel.Children.Add(button);
+        }
+    }
+
+    private void FillHub()
+    {
+        SelectButton(HomeTabButton, _hubTab == HubTab.Home);
+        SelectButton(TodayTabButton, _hubTab == HubTab.Today);
+        SelectButton(FocusTabButton, _hubTab == HubTab.Focus);
+        SelectButton(MediaTabButton, _hubTab == HubTab.Media);
+        HomeTab.Visibility = _hubTab == HubTab.Home ? Visibility.Visible : Visibility.Collapsed;
+        TodayTab.Visibility = _hubTab == HubTab.Today ? Visibility.Visible : Visibility.Collapsed;
+        FocusTab.Visibility = _hubTab == HubTab.Focus ? Visibility.Visible : Visibility.Collapsed;
+        MediaTab.Visibility = _hubTab == HubTab.Media ? Visibility.Visible : Visibility.Collapsed;
+        HubHint.Text = $"{_hotkeyText} or Esc to close · Ctrl+Tab for the next tab";
+        switch (_hubTab)
+        {
+            case HubTab.Home: FillHome(); break;
+            case HubTab.Today: FillToday(); break;
+            case HubTab.Focus: FillFocusTab(); break;
+            case HubTab.Media: FillMediaTab(); break;
+        }
+    }
+
+    /// <summary>A tab or segment button, selected or not.</summary>
+    private static void SelectButton(Button button, bool selected)
+    {
+        if (selected)
+            button.SetResourceReference(BackgroundProperty, "ItemSelected");
+        else
+            button.Background = Brushes.Transparent;
+        button.SetResourceReference(ForegroundProperty, selected ? "PanelForeground" : "TextSecondary");
+        button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+    }
+
+    private void FillHome()
     {
         var now = DateTime.Now;
-        var next = _meetings.FirstOrDefault(m => m.End > now);
+        var next = NextMeeting();
+        if (next is null)
+        {
+            HomeNextTitle.Text = _meetings.Count == 0 && _meetingsNote is not null ? _meetingsNote : "No more meetings today";
+            HomeNextWhen.Text = _meetings.Count == 0 ? "" : $"{_meetings.Count} earlier today";
+        }
+        else
+        {
+            HomeNextTitle.Text = next.Title;
+            var when = next.Start <= now ? "now" : next.Start - now < TimeSpan.FromHours(1)
+                ? $"in {(int)Math.Ceiling((next.Start - now).TotalMinutes)} min"
+                : "";
+            HomeNextWhen.Text = string.Join(" · ", new[] { next.Start.ToString("t"), when, next.Detail }.Where(t => !string.IsNullOrEmpty(t)));
+        }
+        HomeNextWhen.Visibility = HomeNextWhen.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        HomeJoinButton.Visibility = next?.JoinUrl is null ? Visibility.Collapsed : Visibility.Visible;
+        var later = _meetings.Count(m => m.End > now) - 1;
+        HomeMoreButton.Content = $"+{later} today";
+        HomeMoreButton.Visibility = later > 0 ? Visibility.Visible : Visibility.Collapsed;
+        FillHomeFocus();
+        FillHomeMedia();
+        FillHomeTodo();
+        FillHomeDevices();
+    }
+
+    private void FillToday()
+    {
+        var now = DateTime.Now;
+        var next = NextMeeting();
         AgendaDate.Text = now.ToString("dddd, d MMMM");
-        AgendaHint.Text = $"{_hotkeyText} or Esc to close";
         AgendaEmpty.Visibility = _meetings.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         AgendaEmpty.Text = _meetingsNote ?? "No meetings today.";
         AgendaList.ItemsSource = _meetings.Select(m =>
@@ -297,6 +475,7 @@ public partial class IslandWindow : Window
                 Join = new Command(() => Join(m)),
             };
         }).ToList();
+        FillTodayTodo();
     }
 
     // ---- Actions ----
@@ -320,25 +499,73 @@ public partial class IslandWindow : Window
     private void OnTabClick()
     {
         if (_notifications.Count > 0 || _missed.Count > 0)
-            return; // Hover already shows them; a click shouldn't jump to the agenda.
-        OpenAgenda();
+            return; // Hover already shows them; a click shouldn't jump to the hub.
+        OpenHub();
     }
 
-    private void OpenAgenda()
+    private void OnKeyDown(object sender, KeyEventArgs e)
     {
-        if (_agendaOpen || _hiddenForFullscreen)
+        if (!_hubOpen)
             return;
-        _agendaOpen = true;
+        var tabs = Enum.GetValues<HubTab>();
+        var step = e.Key switch
+        {
+            Key.Tab when Keyboard.Modifiers.HasFlag(ModifierKeys.Control) => Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1,
+            // In a text box the arrows move the caret instead.
+            Key.Right when Keyboard.FocusedElement is not TextBox => 1,
+            Key.Left when Keyboard.FocusedElement is not TextBox => -1,
+            _ => 0,
+        };
+        if (e.Key == Key.Escape)
+            CloseHub();
+        else if (step != 0)
+            SelectTab(tabs[((int)_hubTab + step + tabs.Length) % tabs.Length]);
+        else
+            return;
+        e.Handled = true;
+    }
+
+    /// <summary>Opens the hub on <paramref name="tab"/>, or on the last tab used.</summary>
+    private void OpenHub(HubTab? tab = null)
+    {
+        if (_hiddenForFullscreen)
+            return;
+        RememberTab(tab ?? _hubTab);
+        if (_hubOpen)
+        {
+            Update();
+            return;
+        }
+        _hubOpen = true;
+        Log.Info($"island hub opened on {_hubTab}");
         Update();
         // Take focus so Esc works and clicking elsewhere closes it.
         Activate();
     }
 
-    private void CloseAgenda()
+    private void SelectTab(HubTab tab)
     {
-        if (!_agendaOpen)
+        if (_hubTab == tab)
             return;
-        _agendaOpen = false;
+        RememberTab(tab);
+        Log.Info($"island hub tab {tab}");
+        Update();
+    }
+
+    private void RememberTab(HubTab tab)
+    {
+        _hubTab = tab;
+        if (_state.HubTab == tab.ToString())
+            return;
+        _state.HubTab = tab.ToString();
+        _state.Save();
+    }
+
+    private void CloseHub()
+    {
+        if (!_hubOpen)
+            return;
+        _hubOpen = false;
         Update();
     }
 
@@ -349,6 +576,14 @@ public partial class IslandWindow : Window
         var n = _notifications[0];
         DismissNotification();
         n.Open?.Invoke();
+    }
+
+    private void RunAction(IslandNotification n, IslandAction action)
+    {
+        Log.Info($"island action: {action.Label}");
+        if (_notifications.Count > 0 && _notifications[0] == n)
+            DismissNotification();
+        action.Run();
     }
 
     private void DismissNotification()
@@ -370,7 +605,7 @@ public partial class IslandWindow : Window
         if (_notifications.Count == 0)
             return;
         var n = _notifications[0];
-        if (!_seen.Remove(n))
+        if (!_seen.Remove(n) && !n.Transient)
             AddMissed(n);
         _notifications.RemoveAt(0);
         if (_notifications.Count > 0)
@@ -402,7 +637,7 @@ public partial class IslandWindow : Window
         if (meeting?.JoinUrl is not string url)
             return;
         _dismissedLive.Add(meeting);
-        CloseAgenda();
+        CloseHub();
         Update();
         if (url.EndsWith("/sample", StringComparison.Ordinal))
         {
@@ -418,6 +653,12 @@ public partial class IslandWindow : Window
         {
             Log.Warn($"island couldn't open the join link: {ex.Message}");
         }
+    }
+
+    private IslandMeeting? NextMeeting()
+    {
+        var now = DateTime.Now;
+        return _meetings.FirstOrDefault(m => m.End > now);
     }
 
     private IslandMeeting? LiveMeeting()
@@ -455,7 +696,8 @@ public partial class IslandWindow : Window
     private void RestartCountdown()
     {
         _dismissTimer.Stop();
-        if (_hovering)
+        // Sticky ones (reminders) wait for the user.
+        if (_hovering || _notifications.Count == 0 || _notifications[0].Sticky)
             return;
         _dismissTimer.Start();
         CountdownFill.BeginAnimation(WidthProperty, new DoubleAnimation(Countdown.Width, 0, NotificationTime));
@@ -487,28 +729,18 @@ public partial class IslandWindow : Window
         next.Visibility = Visibility.Visible;
         next.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
 
-        // The edge tab hangs from the top edge (no top border or gap); everything else floats.
-        var tab = IsTab(next);
-        Shell.BorderThickness = tab ? new Thickness(1, 0, 1, 1) : new Thickness(1);
-        var drop = new ThicknessAnimation(new Thickness(0, tab ? 0 : 6, 0, 0), TimeSpan.FromMilliseconds(220 * PanelWindow.SlowMotion))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-        };
-        drop.CurrentTimeInvalidated += (_, _) => UpdateShape();
-        Shell.BeginAnimation(MarginProperty, drop);
-
         var border = Shell.BorderThickness;
         var width = next.DesiredSize.Width + border.Left + border.Right;
         var height = next.DesiredSize.Height + border.Top + border.Bottom;
 
-        // While morphing, the window holds both the old and the new shape (plus the ease's
-        // overshoot); once done it shrinks to fit the new one. The compact notification
-        // also needs room for its countdown bar below.
-        var fitWidth = width;
-        var fitHeight = Math.Max((tab ? 0 : 6) + height, next == CompactView ? Countdown.Margin.Top + Countdown.Height : 0);
+        // While morphing, the window is tall enough for both the old and the new shape (plus
+        // the ease's overshoot); once done it shrinks to fit the new one. The compact
+        // notification also needs room for its countdown bar below.
+        var fitHeight = Math.Max(height, next == CompactView ? Countdown.Margin.Top + Countdown.Height : 0);
+        if (next == HubView)
+            fitHeight = Math.Max(fitHeight, HubWindowHeight);
         var id = ++_morphId;
-        FitWindow(Math.Max(fitWidth, Shell.ActualWidth) * 1.06 + 4,
-            Math.Max(fitHeight, Shell.Margin.Top + Shell.ActualHeight) * 1.06 + 4);
+        FitWindow(Math.Max(fitHeight, Math.Max(height, Shell.ActualHeight) * 1.06 + 4));
 
         var grow = new BackEase { Amplitude = 0.2, EasingMode = EasingMode.EaseOut };
         var duration = TimeSpan.FromMilliseconds(320 * PanelWindow.SlowMotion);
@@ -516,7 +748,7 @@ public partial class IslandWindow : Window
         heightAnimation.Completed += (_, _) =>
         {
             if (id == _morphId)
-                FitWindow(fitWidth, fitHeight);
+                FitWindow(fitHeight);
         };
         Shell.BeginAnimation(WidthProperty, new DoubleAnimation(width, duration) { EasingFunction = grow });
         Shell.BeginAnimation(HeightProperty, heightAnimation);
@@ -541,34 +773,32 @@ public partial class IslandWindow : Window
 
     private bool IsTab(FrameworkElement view) => view == IdleView || view == PendingView;
 
-    /// <summary>Resizes the window around the island, keeping it centred. Never smaller than the edge strip.</summary>
-    private void FitWindow(double width, double height)
+    /// <summary>
+    /// Fits the window's height to the island; never shorter than the edge strip. The width
+    /// stays fixed (wide enough for the hub): changing it means moving the window too, and
+    /// those two steps showed as a jump sideways. Height alone keeps the top edge still.
+    /// </summary>
+    private void FitWindow(double height)
     {
-        width = Math.Ceiling(Math.Max(width, EdgeHit.Width));
         height = Math.Ceiling(Math.Max(height, EdgeHit.Height));
-        if (Width == width && Height == height)
-            return;
-        Width = width;
-        Height = height;
-        Left = _centerX - width / 2;
+        if (Height != height)
+            Height = height;
     }
 
     /// <summary>
-    /// Pills are fully rounded and taller cards get a fixed radius. The edge tab has square
-    /// top corners against the screen edge; they round off as the island drops away from it.
-    /// Content is clipped to the shape.
+    /// Every shape hangs from the top edge: square top corners, rounded bottom ones. Pills
+    /// are fully rounded and taller cards get a fixed radius. Content is clipped to the shape.
     /// </summary>
     private void UpdateShape()
     {
         var width = Shell.ActualWidth;
         var height = Shell.ActualHeight;
-        var radius = height <= 60 ? height / 2 : 20;
+        var radius = height <= 60 ? height / 2 : _shown == HubView ? 24 : 20;
         var bottom = _shown is not null && IsTab(_shown) ? Math.Min(8, radius * 2) : radius;
-        var top = radius * Math.Clamp(Shell.Margin.Top / 6, 0, 1);
-        Shell.CornerRadius = new CornerRadius(top, top, bottom, bottom);
+        Shell.CornerRadius = new CornerRadius(0, 0, bottom, bottom);
         var b = Shell.BorderThickness;
         Views.Clip = RoundedRect(Math.Max(0, width - b.Left - b.Right), Math.Max(0, height - b.Top - b.Bottom),
-            Math.Max(0, top - 1), Math.Max(0, bottom - 1));
+            0, Math.Max(0, bottom - 1));
     }
 
     private static Geometry RoundedRect(double w, double h, double top, double bottom)
@@ -589,6 +819,10 @@ public partial class IslandWindow : Window
         return geometry;
     }
 
+    /// <summary>A ring of <paramref name="size"/> with a stroke of <paramref name="stroke"/>, filled to <paramref name="fraction"/>.</summary>
+    private static Geometry Ring(double size, double stroke, double fraction) =>
+        Arc(size / 2, size / 2, (size - stroke) / 2, fraction);
+
     /// <summary>A clockwise arc from 12 o'clock covering <paramref name="fraction"/> of the circle.</summary>
     private static Geometry Arc(double cx, double cy, double r, double fraction)
     {
@@ -601,6 +835,20 @@ public partial class IslandWindow : Window
         var figure = new PathFigure { StartPoint = new Point(cx, cy - r) };
         figure.Segments.Add(new ArcSegment(end, new Size(r, r), 0, fraction > 0.5, SweepDirection.Clockwise, true));
         return new PathGeometry([figure]);
+    }
+
+    /// <summary>The source's glyph on a soft accent circle, or the sender's initials on a coloured one.</summary>
+    private void SetIcon(Ellipse circle, TextBlock initials, TextBlock glyph, Border art, IslandNotification n)
+    {
+        art.Visibility = n.Image is null ? Visibility.Collapsed : Visibility.Visible;
+        art.Background = n.Image is null ? null : new ImageBrush(n.Image) { Stretch = Stretch.UniformToFill };
+        glyph.Text = n.Image is null ? n.Glyph ?? "" : "";
+        initials.Visibility = n.Glyph is null && n.Image is null ? Visibility.Visible : Visibility.Collapsed;
+        glyph.SetResourceReference(TextBlock.ForegroundProperty, n.Warning ? "Danger" : "Accent");
+        if (n.Glyph is null && n.Image is null)
+            SetAvatar(circle, initials, n.Title);
+        else
+            circle.SetResourceReference(Shape.FillProperty, n.Warning ? "DangerSoft" : "AccentSoft");
     }
 
     private void SetAvatar(Ellipse circle, TextBlock initials, string name)
@@ -670,7 +918,7 @@ public partial class IslandWindow : Window
         Log.Info($"island {(busy ? "hidden for a full-screen app" : "back")}");
         if (busy)
         {
-            CloseAgenda();
+            CloseHub();
             Hide();
         }
         else
