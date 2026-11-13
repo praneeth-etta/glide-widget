@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 
 namespace GlideWidget.Island;
@@ -30,6 +31,8 @@ public partial class IslandWindow
     {
         var devices = _bluetooth.Connected;
         HomeDevices.Visibility = devices.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        // Alone, the to-do takes the whole row.
+        Grid.SetColumnSpan(HomeTodoCard, devices.Count == 0 ? 3 : 1);
         var shape = string.Join("\n", devices.Select(d => $"{d.Id}|{d.Name}|{d.Battery}"));
         if (shape == _homeDevicesShape)
             return;

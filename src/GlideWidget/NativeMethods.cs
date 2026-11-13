@@ -49,6 +49,9 @@ internal static class NativeMethods
     public const int WM_SETTINGCHANGE = 0x001A;
 
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+
+    public const uint WDA_NONE = 0x0;
+    public const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
     public const int DWMWCP_ROUND = 2;
@@ -59,6 +62,7 @@ internal static class NativeMethods
     public const int MDT_EFFECTIVE_DPI = 0;
 
     public const uint MF_STRING = 0x0;
+    public const uint MF_CHECKED = 0x8;
     public const uint MF_SEPARATOR = 0x800;
     public const uint TPM_RIGHTBUTTON = 0x0002;
     public const uint TPM_RETURNCMD = 0x0100;
@@ -130,6 +134,11 @@ internal static class NativeMethods
         public IntPtr hBalloonIcon;
     }
 
+    /// <summary>Keeps the window out of screenshots and recordings (it stays visible on screen). Windows 10 2004 or later.</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
+
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
 
@@ -174,6 +183,10 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowVisible(IntPtr hWnd);
 
     [DllImport("user32.dll")]
     public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);

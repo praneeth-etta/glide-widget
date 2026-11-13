@@ -29,6 +29,7 @@ public partial class IslandWindow : Window
         Peek,
         Compact,
         Expanded,
+        Screenshot,
         Live,
         Hub,
     }
@@ -39,6 +40,7 @@ public partial class IslandWindow : Window
         Today,
         Focus,
         Media,
+        Screenshots,
     }
 
     /// <summary>What the small second island beside the main one shows.</summary>
@@ -59,6 +61,9 @@ public partial class IslandWindow : Window
     // so switching tabs only animates the island, never resizes the window.
     private const double HubWindowHeight = 760;
     private const int MaxMissed = 9;
+
+    // How far the screenshot capsule floats below the top edge.
+    private const double FloatingGap = 8;
 
     private readonly IntPtr _hwnd;
     private readonly DispatcherTimer _dismissTimer;
@@ -84,6 +89,8 @@ public partial class IslandWindow : Window
     private View _view = View.Idle;
     private bool _hovering;
     private bool _hubOpen;
+    // The window that had the keyboard when the hub opened.
+    private IntPtr _previousWindow;
     private HubTab _hubTab;
     private readonly IslandState _state = IslandState.Load();
     private bool _hiddenForFullscreen;
@@ -118,6 +125,8 @@ public partial class IslandWindow : Window
         _meetingTimer.Tick += (_, _) => Update();
         // The hub opens where it was last left, also after a restart.
         _hubTab = Enum.TryParse<HubTab>(_state.HubTab, out var lastTab) ? lastTab : HubTab.Home;
+        if (_hubTab == HubTab.Screenshots && !ScreenshotsEnabled)
+            _hubTab = HubTab.Home;
         _timer = new FocusTimer(Dispatcher);
         _todo = new TodoStore(Dispatcher);
         _media = new MediaSource(Dispatcher);
@@ -126,6 +135,8 @@ public partial class IslandWindow : Window
         SetUpTodo();
         SetUpMedia();
         SetUpBluetooth();
+        SetUpScreenshots();
+        SetUpLibrary();
 
         Shell.MouseEnter += (_, _) => OnHoverStart();
         Shell.MouseLeave += (_, _) => _hoverLeaveTimer.Start();
@@ -147,14 +158,19 @@ public partial class IslandWindow : Window
         JoinButton.Click += (_, _) => Join(LiveMeeting());
         LiveView.MouseLeftButtonUp += (_, _) => OpenHub(HubTab.Today);
         LiveView.MouseRightButtonUp += (_, _) => DismissLive();
-        CloseHubButton.Click += (_, _) => CloseHub();
+        CloseHubButton.Click += (_, _) => CloseHub(restoreFocus: true);
         HomeTabButton.Click += (_, _) => SelectTab(HubTab.Home);
         TodayTabButton.Click += (_, _) => SelectTab(HubTab.Today);
         FocusTabButton.Click += (_, _) => SelectTab(HubTab.Focus);
         MediaTabButton.Click += (_, _) => SelectTab(HubTab.Media);
         HomeJoinButton.Click += (_, _) => Join(NextMeeting());
         HomeMoreButton.Click += (_, _) => SelectTab(HubTab.Today);
-        Deactivated += (_, _) => CloseHub();
+        // Not while a drag or the Recycle Bin is running: the hub is the source of it.
+        Deactivated += (_, _) =>
+        {
+            if (!_shotDragging)
+                CloseHub();
+        };
         PreviewKeyDown += OnKeyDown;
 
         _foregroundChanged = (_, _, _, _, _, _, _) => CheckFullscreen();
@@ -182,6 +198,7 @@ public partial class IslandWindow : Window
         _timer.Shutdown();
         _todo.Shutdown();
         _media.Stop();
+        StopScreenshots();
         _bluetooth.Stop();
         if (_foregroundHook != IntPtr.Zero)
             UnhookWinEvent(_foregroundHook);
@@ -193,7 +210,7 @@ public partial class IslandWindow : Window
     internal void ToggleHub()
     {
         if (_hubOpen)
-            CloseHub();
+            CloseHub(restoreFocus: true);
         else
             OpenHub();
     }
@@ -253,6 +270,9 @@ public partial class IslandWindow : Window
     {
         if (_hubOpen)
             return View.Hub;
+        // Above notifications: a sticky one would otherwise hide a screenshot until it was handled.
+        if (_shotsVisible && _shots.Count > 0)
+            return View.Screenshot;
         if (_notifications.Count > 0)
             return _hovering ? View.Expanded : View.Compact;
         if (LiveMeeting() is not null)
@@ -279,6 +299,7 @@ public partial class IslandWindow : Window
             case View.Peek: FillPeek(); break;
             case View.Compact: FillCompact(); break;
             case View.Expanded: FillExpanded(); break;
+            case View.Screenshot: FillScreenshot(); break;
             case View.Live: FillLive(); break;
             case View.Hub: FillHub(); break;
         }
@@ -300,6 +321,7 @@ public partial class IslandWindow : Window
         if (view != _view)
             Log.Info($"island {_view} -> {view}");
         _view = view;
+        SetCaptureHidden(view == View.Screenshot);
         MorphTo(view switch
         {
             View.Idle => IdleView,
@@ -310,6 +332,7 @@ public partial class IslandWindow : Window
             View.Peek => PeekView,
             View.Compact => CompactView,
             View.Expanded => ExpandedView,
+            View.Screenshot => ScreenshotView,
             View.Live => LiveView,
             _ => HubView,
         });
@@ -372,16 +395,14 @@ public partial class IslandWindow : Window
         if (left > TimeSpan.Zero)
         {
             var minutes = (int)Math.Ceiling(left.TotalMinutes);
-            LiveMinutes.Text = minutes.ToString();
             LiveWhen.Text = $"Starts in {minutes} min";
         }
         else
         {
-            LiveMinutes.Text = "";
             var late = (int)-left.TotalMinutes;
             LiveWhen.Text = late < 1 ? "Starting now" : $"Started {late} min ago";
         }
-        LiveRing.Data = Arc(14, 14, 11, Math.Clamp(left / LiveBefore, 0, 1));
+        LiveRing.Data = Ring(28, 2.5, Math.Clamp(left / LiveBefore, 0, 1));
         JoinButton.Visibility = meeting.JoinUrl is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -415,10 +436,13 @@ public partial class IslandWindow : Window
         SelectButton(TodayTabButton, _hubTab == HubTab.Today);
         SelectButton(FocusTabButton, _hubTab == HubTab.Focus);
         SelectButton(MediaTabButton, _hubTab == HubTab.Media);
+        SelectButton(ScreenshotsTabButton, _hubTab == HubTab.Screenshots);
+        ScreenshotsTabButton.Visibility = ScreenshotsEnabled ? Visibility.Visible : Visibility.Collapsed;
         HomeTab.Visibility = _hubTab == HubTab.Home ? Visibility.Visible : Visibility.Collapsed;
         TodayTab.Visibility = _hubTab == HubTab.Today ? Visibility.Visible : Visibility.Collapsed;
         FocusTab.Visibility = _hubTab == HubTab.Focus ? Visibility.Visible : Visibility.Collapsed;
         MediaTab.Visibility = _hubTab == HubTab.Media ? Visibility.Visible : Visibility.Collapsed;
+        ScreenshotsTab.Visibility = _hubTab == HubTab.Screenshots ? Visibility.Visible : Visibility.Collapsed;
         CloseHubButton.ToolTip = $"Close (Esc or {_hotkeyText})";
         switch (_hubTab)
         {
@@ -426,6 +450,7 @@ public partial class IslandWindow : Window
             case HubTab.Today: FillToday(); break;
             case HubTab.Focus: FillFocusTab(); break;
             case HubTab.Media: FillMediaTab(); break;
+            case HubTab.Screenshots: FillScreenshotsTab(); break;
         }
     }
 
@@ -437,7 +462,6 @@ public partial class IslandWindow : Window
         else
             button.Background = Brushes.Transparent;
         button.SetResourceReference(ForegroundProperty, selected ? "PanelForeground" : "TextSecondary");
-        button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
     }
 
     private void FillHome()
@@ -478,15 +502,18 @@ public partial class IslandWindow : Window
         AgendaList.ItemsSource = _meetings.Select(m =>
         {
             var isNext = m == next;
+            var past = m.End <= now;
             return new AgendaRow
             {
                 Title = m.Title,
                 Time = m.Start.ToString("t"),
                 Detail = string.Join(" · ", new[] { $"{m.Start:t}–{m.End:t}", m.Detail }.Where(t => !string.IsNullOrEmpty(t))),
-                Background = isNext ? (Brush)FindResource("ItemSelected") : Brushes.Transparent,
-                TimeBrush = (Brush)FindResource(isNext ? "Accent" : "PanelForeground"),
+                Background = isNext ? (Brush)FindResource("IslandCard") : Brushes.Transparent,
+                // Meetings that are over turn grey instead of see-through: solid colours only.
+                TimeBrush = (Brush)FindResource(past ? "TextTertiary" : "PanelForeground"),
+                TitleBrush = (Brush)FindResource(past ? "TextTertiary" : "PanelForeground"),
+                DetailBrush = (Brush)FindResource(past ? "TextTertiary" : "TextSecondary"),
                 Dot = (Brush)FindResource(isNext ? "Accent" : "TextTertiary"),
-                Opacity = m.End <= now ? 0.5 : 1,
                 JoinVisibility = isNext && m.JoinUrl is not null ? Visibility.Visible : Visibility.Collapsed,
                 Join = new Command(() => Join(m)),
             };
@@ -523,7 +550,7 @@ public partial class IslandWindow : Window
     {
         if (!_hubOpen)
             return;
-        var tabs = Enum.GetValues<HubTab>();
+        var tabs = Enum.GetValues<HubTab>().Where(t => t != HubTab.Screenshots || ScreenshotsEnabled).ToArray();
         var step = e.Key switch
         {
             Key.Tab when Keyboard.Modifiers.HasFlag(ModifierKeys.Control) => Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1,
@@ -533,7 +560,7 @@ public partial class IslandWindow : Window
             _ => 0,
         };
         if (e.Key == Key.Escape)
-            CloseHub();
+            CloseHub(restoreFocus: true);
         else if (step != 0)
             SelectTab(tabs[((int)_hubTab + step + tabs.Length) % tabs.Length]);
         else
@@ -552,6 +579,10 @@ public partial class IslandWindow : Window
             Update();
             return;
         }
+        // Remember who had the keyboard, so closing the hub can hand it back and the caret
+        // is where it was. A click on the island has already taken the foreground by now.
+        var front = GetForegroundWindow();
+        _previousWindow = front == _hwnd ? IntPtr.Zero : front;
         _hubOpen = true;
         Log.Info($"island hub opened on {_hubTab}");
         Update();
@@ -577,12 +608,27 @@ public partial class IslandWindow : Window
         _state.Save();
     }
 
-    private void CloseHub()
+    /// <param name="restoreFocus">
+    /// Give the keyboard back to the window that had it before the hub opened. Only for the
+    /// user closing the hub (Esc, hotkey, close button): a click on another window has
+    /// already moved focus there, and Join or a full-screen app has its own idea of who is next.
+    /// </param>
+    private void CloseHub(bool restoreFocus = false)
     {
         if (!_hubOpen)
             return;
         _hubOpen = false;
+        ClearLibrary();
+        var previous = _previousWindow;
+        _previousWindow = IntPtr.Zero;
         Update();
+        // Still our foreground window means nobody else took it; the island stays active
+        // after the hub shrinks, so without this the typing app would never get keys back.
+        if (restoreFocus && previous != IntPtr.Zero && GetForegroundWindow() == _hwnd && IsWindowVisible(previous))
+        {
+            var restored = SetForegroundWindow(previous);
+            Log.Info($"island hub closed, focus returned to the previous window: {restored}");
+        }
     }
 
     private void OpenNotification()
@@ -745,6 +791,10 @@ public partial class IslandWindow : Window
         next.Visibility = Visibility.Visible;
         next.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
 
+        // The screenshot capsule floats 8 below the edge with a stroke all round; every other
+        // shape hangs from the edge. Only the gap is animated, the stroke just switches.
+        var floatTop = next == ScreenshotView ? FloatingGap : 0;
+        Shell.BorderThickness = next == ScreenshotView ? new Thickness(1) : new Thickness(1, 0, 1, 1);
         var border = Shell.BorderThickness;
         var width = next.DesiredSize.Width + border.Left + border.Right;
         var height = next.DesiredSize.Height + border.Top + border.Bottom;
@@ -759,14 +809,18 @@ public partial class IslandWindow : Window
         // While morphing, the window is tall enough for both the old and the new shape (plus
         // the ease's overshoot); once done it shrinks to fit the new one. The compact
         // notification also needs room for its countdown bar below.
-        var fitHeight = Math.Max(height, next == CompactView ? Countdown.Margin.Top + Countdown.Height : 0);
+        var fitHeight = Math.Max(height + floatTop, next == CompactView ? Countdown.Margin.Top + Countdown.Height : 0);
         if (next == HubView)
             fitHeight = Math.Max(fitHeight, HubWindowHeight);
         var id = ++_morphId;
-        FitWindow(Math.Max(fitHeight, Math.Max(height, Shell.ActualHeight) * 1.06 + 4));
+        FitWindow(Math.Max(fitHeight, Math.Max(height, Shell.ActualHeight) * 1.06 + 4 + FloatingGap));
 
         var grow = new BackEase { Amplitude = 0.2, EasingMode = EasingMode.EaseOut };
         var duration = TimeSpan.FromMilliseconds(320 * PanelWindow.SlowMotion);
+        Shell.BeginAnimation(MarginProperty, new ThicknessAnimation(new Thickness(0, floatTop, 0, 0), duration)
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        });
         var heightAnimation = new DoubleAnimation(height, duration) { EasingFunction = grow };
         heightAnimation.Completed += (_, _) =>
         {
@@ -816,12 +870,15 @@ public partial class IslandWindow : Window
     {
         var width = Shell.ActualWidth;
         var height = Shell.ActualHeight;
-        var radius = height <= 60 ? height / 2 : _shown == HubView ? 24 : 20;
-        var bottom = _shown is not null && IsTab(_shown) ? Math.Min(8, radius * 2) : radius;
-        Shell.CornerRadius = new CornerRadius(0, 0, bottom, bottom);
+        // The screenshot capsule floats below the edge, so it is round on all four corners.
+        var floating = _shown == ScreenshotView;
+        var radius = height <= 60 || floating ? height / 2 : 24;
+        var bottom = _shown is not null && IsTab(_shown) ? Math.Min(8, radius) : radius;
+        var top = floating ? radius : 0;
+        Shell.CornerRadius = new CornerRadius(top, top, bottom, bottom);
         var b = Shell.BorderThickness;
         Views.Clip = RoundedRect(Math.Max(0, width - b.Left - b.Right), Math.Max(0, height - b.Top - b.Bottom),
-            0, Math.Max(0, bottom - 1));
+            Math.Max(0, top - 1), Math.Max(0, bottom - 1));
     }
 
     private static Geometry RoundedRect(double w, double h, double top, double bottom)
@@ -947,7 +1004,10 @@ public partial class IslandWindow : Window
             Hide();
         }
         else
+        {
             Show();
+            ShowPendingShots();
+        }
     }
 
     /// <summary>One row of the agenda list.</summary>
@@ -958,8 +1018,9 @@ public partial class IslandWindow : Window
         public required string Detail { get; init; }
         public required Brush Background { get; init; }
         public required Brush TimeBrush { get; init; }
+        public required Brush TitleBrush { get; init; }
+        public required Brush DetailBrush { get; init; }
         public required Brush Dot { get; init; }
-        public required double Opacity { get; init; }
         public required Visibility JoinVisibility { get; init; }
         public required ICommand Join { get; init; }
     }

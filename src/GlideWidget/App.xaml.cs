@@ -77,6 +77,8 @@ public partial class App : Application
         _tray.ExitRequested += RequestExit;
         _tray.SampleNotificationRequested += () => _island?.ShowNotification(Island.SampleData.NextNotification());
         _tray.SampleMeetingRequested += () => _island?.SetMeetings(Island.SampleData.Meetings(soonMinutes: 4));
+        _tray.ScreenshotsEnabled = () => _island?.ScreenshotsEnabled ?? true;
+        _tray.ScreenshotsToggled += () => _island?.SetScreenshotsEnabled(!_island.ScreenshotsEnabled);
 
         ApplyConfig(reload: false);
 
@@ -169,11 +171,16 @@ public partial class App : Application
         if (_island is null)
         {
             _island = new Island.IslandWindow();
-            _outlook = new Island.OutlookSource(Dispatcher);
-            _outlook.MeetingsChanged += (meetings, note) => _island?.SetMeetings(meetings, note);
-            _outlook.Notified += notification => _island?.ShowNotification(notification);
-            _outlook.Withdrawn += key => _island?.Withdraw(key);
-            _outlook.Start();
+            // --island-demo shows only sample data: a real calendar would replace the sample
+            // meetings, and real mail would show up in screenshots.
+            if (!Environment.GetCommandLineArgs().Contains("--island-demo"))
+            {
+                _outlook = new Island.OutlookSource(Dispatcher);
+                _outlook.MeetingsChanged += (meetings, note) => _island?.SetMeetings(meetings, note);
+                _outlook.Notified += notification => _island?.ShowNotification(notification);
+                _outlook.Withdrawn += key => _island?.Withdraw(key);
+                _outlook.Start();
+            }
         }
         _island.Configure(panelSettings);
         var hotkey = panelSettings.Hotkey;

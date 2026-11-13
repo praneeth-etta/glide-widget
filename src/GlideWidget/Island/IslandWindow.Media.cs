@@ -122,6 +122,24 @@ public partial class IslandWindow
         HomeMediaTitle.Text = s.Title;
         HomeMediaDetail.Text = Detail(s);
         SetPlayButton(HomeMediaPlayButton, s.Playing);
+        FillHomeMediaTimeline();
+    }
+
+    /// <summary>Home's progress bar and times; hidden when the app reports none.</summary>
+    private void FillHomeMediaTimeline()
+    {
+        var s = SelectedSession();
+        if (s?.PositionNow is not TimeSpan position || s.Duration is not TimeSpan duration || duration <= TimeSpan.Zero)
+        {
+            HomeMediaTimeline.Visibility = Visibility.Collapsed;
+            return;
+        }
+        HomeMediaTimeline.Visibility = Visibility.Visible;
+        var done = Math.Clamp(position / duration, 0, 1);
+        HomeProgressDone.Width = new GridLength(done, GridUnitType.Star);
+        HomeProgressLeft.Width = new GridLength(1 - done, GridUnitType.Star);
+        HomeMediaPositionText.Text = FormatLeft(position);
+        HomeMediaDurationText.Text = FormatLeft(duration);
     }
 
     private void FillMediaTab()

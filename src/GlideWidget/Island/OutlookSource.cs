@@ -298,6 +298,16 @@ internal sealed partial class OutlookSource : IDisposable
             };
             if (subject is null || EntryId(item) is not string id)
                 return;
+            // A meeting's reminder (15 minutes before, by Outlook's default) is only a heads-up:
+            // the countdown takes over shortly before the start. A sticky alert with buttons
+            // would hold the island, and hovering it would grow it, for those whole 15 minutes.
+            if (item is Outlook.AppointmentItem)
+            {
+                Notify(new IslandNotification(subject, "Outlook · Reminder", when, DateTime.Now, OpenItem(id),
+                    Glyph: "",
+                    Transient: true));
+                return;
+            }
             _shownReminders.Add(id);
             Notify(new IslandNotification(subject, "Outlook · Reminder", when, DateTime.Now, OpenItem(id),
                 Glyph: "\uE7ED",

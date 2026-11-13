@@ -73,14 +73,14 @@
 
         <!-- Square icon-only button; the glyph is the content. -->
         <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource FlatButton}">
-            <Setter Property="Width" Value="32" />
-            <Setter Property="Height" Value="32" />
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
             <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
             <Setter Property="FontSize" Value="14" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bg" Background="Transparent" CornerRadius="4">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="14">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -102,11 +102,11 @@
         <!-- Pinned-folder chip. Tag="active" marks the folder being browsed. -->
         <Style x:Key="Chip" TargetType="Button">
             <Setter Property="Height" Value="28" />
-            <Setter Property="Margin" Value="0,0,6,6" />
-            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Margin" Value="0,0,2,2" />
+            <Setter Property="FontSize" Value="14" />
             <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
-            <Setter Property="Background" Value="{DynamicResource InputBackground}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource InputBorder}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -131,10 +131,8 @@
                                 <Setter TargetName="Focus" Property="Visibility" Value="Visible" />
                             </Trigger>
                             <Trigger Property="Tag" Value="active">
-                                <Setter Property="Background" Value="{DynamicResource AccentSoft}" />
-                                <Setter Property="BorderBrush" Value="Transparent" />
-                                <Setter Property="Foreground" Value="{DynamicResource Accent}" />
-                                <Setter Property="FontWeight" Value="SemiBold" />
+                                <Setter Property="Background" Value="{DynamicResource ItemSelected}" />
+                                <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -146,19 +144,19 @@
         <Style x:Key="AddChip" TargetType="Button">
             <Setter Property="Width" Value="28" />
             <Setter Property="Height" Value="28" />
-            <Setter Property="Margin" Value="0,0,6,6" />
-            <Setter Property="Foreground" Value="{DynamicResource TextTertiary}" />
+            <Setter Property="Margin" Value="0,0,2,2" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Grid Background="Transparent">
                             <Ellipse x:Name="Hover" Fill="{DynamicResource ItemHover}" Visibility="Collapsed" />
-                            <Ellipse x:Name="Outline" Stroke="{DynamicResource InputBorder}" StrokeThickness="1" StrokeDashArray="3,2" />
+                            <Ellipse x:Name="Outline" Stroke="Transparent" StrokeThickness="1" />
                             <TextBlock HorizontalAlignment="Center"
                                        VerticalAlignment="Center"
                                        FontFamily="{StaticResource IconFont}"
-                                       FontSize="10"
+                                       FontSize="12"
                                        Text="&#xE710;" />
                         </Grid>
                         <ControlTemplate.Triggers>
@@ -214,7 +212,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ContextMenu">
-                        <Border Width="228"
+                        <Border Width="204"
                                 Margin="0,0,8,8"
                                 Padding="4"
                                 Background="{DynamicResource MenuBackground}"
@@ -236,7 +234,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="MenuItem">
-                        <Border x:Name="Bg" Height="32" Padding="12,0" Background="Transparent" CornerRadius="4">
+                        <Border x:Name="Bg" Height="32" Padding="12,0" Background="Transparent" CornerRadius="8">
                             <Grid VerticalAlignment="Center">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -276,8 +274,10 @@
         </Style>
 
         <Style x:Key="ShelfMenuIconButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
-            <Setter Property="Width" Value="40" />
-            <Setter Property="Height" Value="36" />
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Margin" Value="0,4" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
             <Setter Property="FontSize" Value="16" />
             <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
         </Style>
@@ -301,13 +301,14 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Grid Height="36">
-                            <Border x:Name="Bg" Background="Transparent" CornerRadius="4" Padding="10,0">
+                        <Grid Height="32">
+                            <Border x:Name="Bg" Background="Transparent" CornerRadius="8" Padding="8,0">
                                 <ContentPresenter VerticalAlignment="Center" />
                             </Border>
                             <Border x:Name="Marker"
                                     Width="3"
                                     Height="16"
+                                    Margin="3,0,0,0"
                                     HorizontalAlignment="Left"
                                     Background="{DynamicResource Accent}"
                                     CornerRadius="2"
@@ -351,22 +352,23 @@
             <TextBlock x:Name="LocationText"
                        Margin="4,0"
                        VerticalAlignment="Center"
-                       FontSize="15"
+                       FontSize="14"
+                       FontWeight="SemiBold"
                        TextTrimming="CharacterEllipsis" />
         </DockPanel>
 
         <!-- Pinned folders as chips; filled in from code. -->
-        <WrapPanel x:Name="Chips" Grid.Row="1" Margin="12,0,6,4" />
+        <WrapPanel x:Name="Chips" Grid.Row="1" Margin="12,0,6,6" />
 
         <!-- Filter box with an accent underline while focused. -->
         <Border x:Name="FilterBox"
                 Grid.Row="2"
                 Height="32"
                 Margin="12,0,12,6"
-                Background="{DynamicResource InputBackground}"
-                BorderBrush="{DynamicResource InputBorder}"
+                Background="{DynamicResource ItemSelected}"
+                BorderBrush="Transparent"
                 BorderThickness="1"
-                CornerRadius="4">
+                CornerRadius="8">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -418,7 +420,7 @@
                         Margin="-1,0,-1,-1"
                         VerticalAlignment="Bottom"
                         Background="{DynamicResource Accent}"
-                        CornerRadius="0,0,4,4">
+                        CornerRadius="0,0,8,8">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="Visibility" Value="Hidden" />
@@ -451,10 +453,11 @@
                     <GroupStyle>
                         <GroupStyle.HeaderTemplate>
                             <DataTemplate>
-                                <TextBlock Margin="10,10,10,4"
+                                <TextBlock Height="24"
+                                           Margin="8,6,8,0"
                                            FontSize="12"
                                            FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextTertiary}"
+                                           Foreground="{DynamicResource TextSecondary}"
                                            Text="{Binding Name}" />
                             </DataTemplate>
                         </GroupStyle.HeaderTemplate>
@@ -468,12 +471,15 @@
                                    Margin="0,0,10,0"
                                    RenderOptions.BitmapScalingMode="HighQuality"
                                    Source="{Binding Icon}" />
-                            <TextBlock DockPanel.Dock="Right"
+                            <TextBlock Width="56"
+                                       DockPanel.Dock="Right"
                                        Margin="8,0,0,0"
                                        VerticalAlignment="Center"
                                        FontSize="12"
-                                       Foreground="{DynamicResource TextTertiary}"
-                                       Text="{Binding Detail}" />
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       Text="{Binding Detail}"
+                                       TextAlignment="Right"
+                                       Typography.NumeralAlignment="Tabular" />
                             <Grid>
                                 <TextBlock x:Name="NameText"
                                            VerticalAlignment="Center"
@@ -564,8 +570,8 @@
             </Border>
 
             <Border x:Name="SelectionBar"
-                    Height="52"
-                    Padding="16,0,6,0"
+                    Height="40"
+                    Padding="12,0,6,0"
                     BorderBrush="{DynamicResource Divider}"
                     BorderThickness="0,1,0,0"
                     Visibility="Collapsed">
@@ -574,10 +580,11 @@
                     <Button x:Name="DeleteSelectionButton" DockPanel.Dock="Right" Content="&#xE74D;" Foreground="{DynamicResource Danger}" Style="{StaticResource IconButton}" ToolTip="Delete (Del)" />
                     <Button x:Name="CutSelectionButton" DockPanel.Dock="Right" Content="&#xE8C6;" Style="{StaticResource IconButton}" ToolTip="Cut (Ctrl+X)" />
                     <Button x:Name="CopySelectionButton" DockPanel.Dock="Right" Content="&#xE8C8;" Style="{StaticResource IconButton}" ToolTip="Copy (Ctrl+C)" />
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock x:Name="SelectionTitle" FontWeight="SemiBold" />
+                    <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+                        <TextBlock x:Name="SelectionTitle" FontSize="14" FontWeight="SemiBold" />
                         <TextBlock x:Name="SelectionDetail"
-                                   Margin="0,1,0,0"
+                                   Margin="8,2,0,0"
+                                   VerticalAlignment="Center"
                                    FontSize="12"
                                    Foreground="{DynamicResource TextTertiary}"
                                    TextTrimming="CharacterEllipsis" />

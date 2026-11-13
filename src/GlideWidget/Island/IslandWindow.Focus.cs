@@ -85,7 +85,7 @@ public partial class IslandWindow
     private void UpdateTick()
     {
         var timer = _timer.IsActive && !_timer.IsPaused;
-        var position = _view == View.Hub && _hubTab == HubTab.Media && SelectedSession() is { Playing: true, Duration: not null };
+        var position = _view == View.Hub && _hubTab is HubTab.Home or HubTab.Media && SelectedSession() is { Playing: true, Duration: not null };
         if (timer || position)
             _tick!.Start();
         else
@@ -101,7 +101,10 @@ public partial class IslandWindow
         else if (_view == View.Hub && _hubTab == HubTab.Focus)
             FillFocusTab();
         else if (_view == View.Hub && _hubTab == HubTab.Home)
+        {
             FillHomeFocus();
+            FillHomeMediaTimeline();
+        }
         else if (_view == View.Hub && _hubTab == HubTab.Media)
             FillMediaTimeline();
         UpdateTick();
@@ -179,7 +182,7 @@ public partial class IslandWindow
         var music = MusicLive();
         var pending = _missed.Count > 0;
         GlyphTimer.Visibility = timer ? Visibility.Visible : Visibility.Collapsed;
-        GlyphRing.Data = Ring(14, 2, _timer.FractionLeft);
+        GlyphRing.Data = Ring(12, 2, _timer.FractionLeft);
         GlyphTime.Text = _timer.IsPaused ? $"{FormatLeft(_timer.Left)} ‖" : FormatLeft(_timer.Left);
         GlyphMusic.Visibility = music ? Visibility.Visible : Visibility.Collapsed;
         foreach (Shape bar in GlyphMusic.Children)
@@ -201,7 +204,7 @@ public partial class IslandWindow
 
     private void FillSideTimer()
     {
-        SideRing.Data = Ring(30, 3, _timer.FractionLeft);
+        SideRing.Data = Ring(32, 2.5, _timer.FractionLeft);
         SideMinutes.Text = Math.Ceiling(_timer.Left.TotalMinutes).ToString("0");
         Side.ToolTip = $"{_timer.PhaseName}: {TimerDetail()}";
     }
@@ -211,11 +214,15 @@ public partial class IslandWindow
         HomeFocusActive.Visibility = _timer.IsActive ? Visibility.Visible : Visibility.Collapsed;
         HomeFocusIdle.Visibility = _timer.IsActive ? Visibility.Collapsed : Visibility.Visible;
         if (!_timer.IsActive)
+        {
+            HomeFocusRound.Text = "";
             return;
-        HomeFocusRing.Data = Ring(44, 4, _timer.FractionLeft);
-        HomeFocusMinutes.Text = Math.Ceiling(_timer.Left.TotalMinutes).ToString("0");
-        HomeFocusTitle.Text = _timer.PhaseName;
-        HomeFocusWhen.Text = TimerDetail();
+        }
+        HomeFocusRing.Data = Ring(40, 3, _timer.FractionLeft);
+        // The time is the big line; the round sits in the card's header.
+        HomeFocusTitle.Text = FormatLeft(_timer.Left);
+        HomeFocusWhen.Text = _timer.IsPaused ? "paused" : _timer.IsPomodoro ? $"left in {_timer.PhaseName.ToLowerInvariant()}" : $"left · {_timer.PhaseName.ToLowerInvariant()}";
+        HomeFocusRound.Text = _timer.IsPomodoro ? $"Round {_timer.Round} of {Math.Max(_timer.Rounds, _timer.Round)}" : "";
         HomeFocusPauseButton.Content = _timer.IsPaused ? PlayGlyph : PauseGlyph;
         HomeFocusPauseButton.ToolTip = _timer.IsPaused ? "Resume" : "Pause";
     }
@@ -233,7 +240,7 @@ public partial class IslandWindow
         else if (_timer.IsPomodoro)
         {
             FocusTime.Text = FormatLeft(_timer.Left);
-            FocusPhaseText.Text = $"left in {_timer.PhaseName.ToLowerInvariant()} · round {_timer.Round} of {Math.Max(_timer.Rounds, _timer.Round)}{paused}";
+            FocusPhaseText.Text = $"{_timer.PhaseName} · round {_timer.Round} of {Math.Max(_timer.Rounds, _timer.Round)}{paused}";
         }
         else
         {
@@ -258,14 +265,13 @@ public partial class IslandWindow
             FocusPhase.LongBreak => $"Next: a new cycle at {phaseEnd:t}",
             _ => $"Ends at {phaseEnd:t}",
         };
-        FocusNextDot.SetResourceReference(Shape.FillProperty, toBreak ? "Ok" : "Accent");
         FocusSkipButton.Content = toBreak ? "Skip to break" : "Skip to focus";
         FocusSkipButton.Visibility = _timer.IsPomodoro ? Visibility.Visible : Visibility.Collapsed;
 
-        FocusLengthButton.Content = $"Focus {_timer.FocusLength.TotalMinutes:0}";
-        BreakLengthButton.Content = $"Break {_timer.ShortBreakLength.TotalMinutes:0}";
-        LongBreakLengthButton.Content = $"Long {_timer.LongBreakLength.TotalMinutes:0}";
-        RoundsButton.Content = $"Rounds {_timer.Rounds}";
+        FocusLengthValue.Text = $"{_timer.FocusLength.TotalMinutes:0} min";
+        BreakLengthValue.Text = $"{_timer.ShortBreakLength.TotalMinutes:0} min";
+        LongBreakLengthValue.Text = $"{_timer.LongBreakLength.TotalMinutes:0} min";
+        RoundsValue.Text = _timer.Rounds.ToString();
     }
 
     /// <summary>The phases of the cycle in order (a plain timer is one phase), with their lengths.</summary>
@@ -343,16 +349,23 @@ public partial class IslandWindow
             FocusTimeline.ColumnDefinitions.Add(bar);
 
             // A rounded bar holding two columns: the done part filled, the rest the track.
-            var segment = new Grid { Margin = new Thickness(i == 0 ? 0 : 3, 0, 0, 0) };
-            segment.SetResourceReference(Panel.BackgroundProperty, isBreak ? "OkSoft" : "IslandTrack");
+            // Breaks are shorter than focus blocks and need no colour of their own.
+            var segment = new Grid
+            {
+                Margin = new Thickness(i == 0 ? 0 : 2, 0, 0, 0),
+                Height = isBreak ? 14 : 24,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            segment.SetResourceReference(Panel.BackgroundProperty, isBreak ? "IslandTrack" : "IslandChip");
             var done = new ColumnDefinition();
             var rest = new ColumnDefinition();
             segment.ColumnDefinitions.Add(done);
             segment.ColumnDefinitions.Add(rest);
             var fill = new Border();
-            fill.SetResourceReference(Border.BackgroundProperty, isBreak ? "Ok" : "Accent");
+            fill.SetResourceReference(Border.BackgroundProperty, "Accent");
             segment.Children.Add(fill);
-            segment.SizeChanged += (_, e) => segment.Clip = new RectangleGeometry(new Rect(e.NewSize), 6, 6);
+            var corner = isBreak ? 5 : 6;
+            segment.SizeChanged += (_, e) => segment.Clip = new RectangleGeometry(new Rect(e.NewSize), corner, corner);
             Grid.SetColumn(segment, i);
             FocusTimeline.Children.Add(segment);
             _timeline.Add((phases[i].Phase, bar, done, rest));

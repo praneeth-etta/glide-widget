@@ -15,6 +15,9 @@ internal sealed class IslandState
 
     public string? HubTab { get; set; }
 
+    // The screenshot alert and the hub's Screenshots tab; null (never set) means on.
+    public bool? Screenshots { get; set; }
+
     // Pomodoro lengths in minutes, and rounds before the long break; null for the defaults.
     public int? FocusMinutes { get; set; }
     public int? BreakMinutes { get; set; }

@@ -58,8 +58,8 @@ internal static class Config
         Panels = new PanelsSection
         {
             Top = new PanelSection { Enabled = true, Hotkey = "Ctrl+Alt+Down", Width = 640, Height = 320 },
-            Left = new PanelSection { Enabled = true, Hotkey = "Ctrl+Alt+Left", Width = 380 },
-            Right = new PanelSection { Enabled = false, Hotkey = "Ctrl+Alt+Right", Width = 380 },
+            Left = new PanelSection { Enabled = true, Hotkey = "Ctrl+Alt+Left", Width = 340 },
+            Right = new PanelSection { Enabled = false, Hotkey = "Ctrl+Alt+Right", Width = 340 },
         },
         Shelf = new ShelfSection
         {

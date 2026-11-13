@@ -63,8 +63,9 @@ internal static class Theme
         window.Resources["DangerSoft"] = Brush(light ? "#1AC42B1C" : "#24FF99A4");
         window.Resources["DangerFill"] = Brush("#FFC42B1C");
         window.Resources["IslandBackground"] = Brush(light ? "#FFF9F9F9" : "#FF1C1C1C");
-        window.Resources["IslandStroke"] = Brush(light ? "#14000000" : "#17FFFFFF");
-        window.Resources["IslandChip"] = Brush(light ? "#0F000000" : "#1FFFFFFF");
+        // Dark values land on the canvas's solid #3D3D3D stroke and #323232 control over the island.
+        window.Resources["IslandStroke"] = Brush(light ? "#14000000" : "#25FFFFFF");
+        window.Resources["IslandChip"] = Brush(light ? "#0F000000" : "#19FFFFFF");
         window.Resources["IslandGrip"] = Brush(light ? "#38000000" : "#47FFFFFF");
         window.Resources["IslandTrack"] = Brush(light ? "#1A000000" : "#26FFFFFF");
         window.Resources["IslandCard"] = Brush(light ? "#09000000" : "#0DFFFFFF");

@@ -21,11 +21,41 @@
     <Window.Resources>
         <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
+        <!-- Slim scrollbar, the same as the shelf's: a rounded thumb, no arrows or track. -->
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="6" />
+            <Setter Property="MinWidth" Value="6" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False" />
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False" />
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb>
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Border Background="{DynamicResource ScrollThumb}" CornerRadius="3" />
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Rounded pill button: Background/Foreground choose plain (chip) or accent. -->
         <Style x:Key="PillButton" TargetType="Button">
-            <Setter Property="Height" Value="30" />
-            <Setter Property="Padding" Value="12,0" />
-            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="14,0" />
+            <Setter Property="FontSize" Value="14" />
             <Setter Property="Background" Value="{DynamicResource IslandChip}" />
             <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -33,7 +63,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="15" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="16" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -49,13 +79,54 @@
             </Setter>
         </Style>
 
+        <!-- Ghost icon button: no fill until hovered, as on the canvas. -->
         <Style x:Key="RoundIconButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
             <Setter Property="Width" Value="32" />
             <Setter Property="Height" Value="32" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
-            <Setter Property="FontSize" Value="10" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="16">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource ItemHover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource ItemSelected}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- One of the Focus tab's four settings: a small label over its value. Click steps it. -->
+        <Style x:Key="SettingButton" TargetType="Button">
+            <Setter Property="Height" Value="40" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="8" Padding="8,2">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource ItemHover}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <!-- A hub tab; the selected one is set from code. -->
         <Style x:Key="TabButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
@@ -118,10 +189,10 @@
 
         <!-- A text box with a placeholder (its Tag) while empty. -->
         <Style x:Key="AddBox" TargetType="TextBox">
-            <Setter Property="Height" Value="34" />
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="Background" Value="{DynamicResource InputBackground}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource InputBorder}" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Background" Value="{DynamicResource IslandChip}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
             <Setter Property="CaretBrush" Value="{DynamicResource PanelForeground}" />
             <Setter Property="SelectionBrush" Value="{DynamicResource Accent}" />
@@ -129,7 +200,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TextBox">
-                        <Border x:Name="Bg" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="10">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8">
                             <Grid Margin="12,0">
                                 <TextBlock x:Name="Placeholder"
                                            VerticalAlignment="Center"
@@ -157,7 +228,7 @@
         <!-- One to-do task: check, text, due time, delete on hover; drag to reorder. -->
         <DataTemplate x:Key="TodoTemplate">
             <Border x:Name="Row"
-                    MinHeight="36"
+                    MinHeight="32"
                     Margin="-6,0"
                     Padding="6,2"
                     AllowDrop="True"
@@ -185,7 +256,7 @@
                             Style="{StaticResource RoundIconButton}"
                             ToolTip="Delete"
                             Visibility="Hidden" />
-                    <TextBlock Margin="8,0,4,0" VerticalAlignment="Center" DockPanel.Dock="Right" FontSize="12" Foreground="{Binding DueBrush}" Text="{Binding DueText}" />
+                    <TextBlock Width="104" Margin="8,0,4,0" VerticalAlignment="Center" DockPanel.Dock="Right" FontSize="12" Foreground="{Binding DueBrush}" Text="{Binding DueText}" TextAlignment="Right" Typography.NumeralAlignment="Tabular" />
                     <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Opacity="{Binding Opacity}" Text="{Binding Text}" TextDecorations="{Binding Decorations}" TextTrimming="CharacterEllipsis" />
                 </DockPanel>
             </Border>
@@ -195,6 +266,23 @@
                     <Setter TargetName="Row" Property="Background" Value="{DynamicResource ItemHover}" />
                 </Trigger>
             </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- A screenshot thumbnail, in the alert and in the hub's Screenshots tab. A click selects it,
+             dragging it (or the selection it belongs to) takes the files. -->
+        <DataTemplate x:Key="ShotTile">
+            <Border Width="{Binding Width}"
+                    Height="{Binding Height}"
+                    Margin="0,0,8,8"
+                    Background="{Binding Fill}"
+                    BorderBrush="{Binding Stroke}"
+                    BorderThickness="2"
+                    CornerRadius="8"
+                    Cursor="Hand"
+                    MouseLeftButtonDown="Screenshot_MouseLeftButtonDown"
+                    MouseLeftButtonUp="Screenshot_MouseLeftButtonUp"
+                    MouseMove="Screenshot_MouseMove"
+                    ToolTip="Click to select, drag to share" />
         </DataTemplate>
 
         <!-- One connected Bluetooth device: icon, name and kind, battery. -->
@@ -211,6 +299,15 @@
                 </StackPanel>
             </DockPanel>
         </DataTemplate>
+
+        <!-- A Home card: the label sits inside it. -->
+        <Style x:Key="HomeCard" TargetType="Border">
+            <Setter Property="Padding" Value="16,12" />
+            <Setter Property="Background" Value="{DynamicResource IslandCard}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource IslandCardStroke}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="12" />
+        </Style>
 
         <Style x:Key="SectionLabel" TargetType="TextBlock">
             <Setter Property="Margin" Value="0,0,0,8" />
@@ -277,13 +374,13 @@
                 </StackPanel>
 
                 <!-- Idle while something is live: small glyphs (timer ring and time, unseen dot and count). -->
-                <StackPanel x:Name="GlyphView" Height="21" Margin="10,0" HorizontalAlignment="Center" Background="Transparent" Cursor="Hand" Orientation="Horizontal" Visibility="Collapsed">
+                <StackPanel x:Name="GlyphView" Height="21" MinWidth="50" Margin="8,0" HorizontalAlignment="Center" Background="Transparent" Cursor="Hand" Orientation="Horizontal" Visibility="Collapsed">
                     <StackPanel x:Name="GlyphTimer" Orientation="Horizontal">
-                        <Grid Width="14" Height="14" VerticalAlignment="Center">
+                        <Grid Width="12" Height="12" VerticalAlignment="Center">
                             <Ellipse Stroke="{DynamicResource IslandTrack}" StrokeThickness="2" />
                             <Path x:Name="GlyphRing" Stroke="{DynamicResource Accent}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                         </Grid>
-                        <TextBlock x:Name="GlyphTime" Margin="7,0,0,0" VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" />
+                        <TextBlock x:Name="GlyphTime" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" />
                     </StackPanel>
                     <Ellipse x:Name="GlyphMusicSeparator" Width="3" Height="3" Margin="7,0" VerticalAlignment="Center" Fill="{DynamicResource TextTertiary}" />
                     <!-- Music bars: accent while playing, grey while paused (set from code). -->
@@ -327,36 +424,31 @@
                 </DockPanel>
 
                 <!-- Compact notification (alert). -->
-                <DockPanel x:Name="CompactView" Width="418" Height="56" Background="Transparent" Cursor="Hand" Visibility="Collapsed">
-                    <Grid Width="36" Height="36" Margin="10,0,10,0" DockPanel.Dock="Left">
+                <DockPanel x:Name="CompactView" Width="418" Height="48" Margin="0,12,0,3" Background="Transparent" Cursor="Hand" Visibility="Collapsed">
+                    <Grid Width="32" Height="32" Margin="16,0,12,0" DockPanel.Dock="Left">
                         <Ellipse x:Name="CompactAvatar" />
                         <TextBlock x:Name="CompactInitials" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="White" />
                         <TextBlock x:Name="CompactGlyph" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{DynamicResource Accent}" />
                         <Border x:Name="CompactArt" CornerRadius="8" Visibility="Collapsed" />
                     </Grid>
-                    <StackPanel x:Name="CompactActions" Margin="8,0,10,0" DockPanel.Dock="Right" Orientation="Horizontal" />
-                    <Border x:Name="CompactMore"
-                            Height="22"
-                            Margin="8,0,0,0"
-                            Padding="8,0"
-                            DockPanel.Dock="Right"
-                            Background="{DynamicResource IslandChip}"
-                            CornerRadius="11">
-                        <TextBlock x:Name="CompactMoreText" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" />
+                    <StackPanel x:Name="CompactActions" Margin="8,0,16,0" DockPanel.Dock="Right" Orientation="Horizontal" />
+                    <!-- Plain text, not a chip. -->
+                    <Border x:Name="CompactMore" Margin="12,0,16,0" DockPanel.Dock="Right">
+                        <TextBlock x:Name="CompactMoreText" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock x:Name="CompactTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="CompactSource" Margin="6,0,0,0" VerticalAlignment="Bottom" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
+                            <TextBlock x:Name="CompactTitle" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="CompactSource" Margin="6,0,0,1" VerticalAlignment="Bottom" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
                         </StackPanel>
-                        <TextBlock x:Name="CompactText" Margin="0,1,0,0" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="CompactText" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                 </DockPanel>
 
                 <!-- Expanded notification, while hovering the compact one. -->
-                <StackPanel x:Name="ExpandedView" Width="478" Background="Transparent" Visibility="Collapsed">
-                    <DockPanel Margin="16,16,16,0">
-                        <Grid Width="36" Height="36" Margin="0,0,12,0" DockPanel.Dock="Left">
+                <StackPanel x:Name="ExpandedView" Width="558" Background="Transparent" Visibility="Collapsed">
+                    <DockPanel Margin="16,12,16,0">
+                        <Grid Width="32" Height="32" Margin="0,0,12,0" DockPanel.Dock="Left">
                             <Ellipse x:Name="ExpandedAvatar" />
                             <TextBlock x:Name="ExpandedInitials" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="White" />
                             <TextBlock x:Name="ExpandedGlyph" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{DynamicResource Accent}" />
@@ -365,38 +457,63 @@
                         <Button x:Name="DismissButton" Content="&#xE711;" DockPanel.Dock="Right" Style="{StaticResource RoundIconButton}" ToolTip="Dismiss" />
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock x:Name="ExpandedTitle" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="ExpandedSource" Margin="0,1,0,0" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
+                            <TextBlock x:Name="ExpandedSource" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
                         </StackPanel>
                     </DockPanel>
                     <TextBlock x:Name="ExpandedText"
                                Margin="16,12,16,0"
                                FontSize="14"
                                LineHeight="20"
-                               Foreground="{DynamicResource TextSecondary}"
+                               LineStackingStrategy="BlockLineHeight"
+                               Foreground="{DynamicResource PanelForeground}"
                                TextTrimming="CharacterEllipsis"
                                TextWrapping="Wrap"
                                MaxHeight="80" />
                     <StackPanel x:Name="ExpandedActions" Margin="16,12,16,0" Orientation="Horizontal">
-                        <Button x:Name="OpenButton" Content="Open" Style="{StaticResource PillButton}" />
+                        <Button x:Name="OpenButton" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}" Content="Open" Style="{StaticResource PillButton}" />
                     </StackPanel>
-                    <Border x:Name="ExpandedMore" Margin="0,12,0,0" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0">
-                        <DockPanel Height="40" Margin="16,0">
-                            <TextBlock x:Name="ExpandedMoreCount" Margin="0,0,10,0" VerticalAlignment="Center" DockPanel.Dock="Left" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" />
+                    <Border x:Name="ExpandedMore" Margin="0,12,0,0" BorderBrush="{DynamicResource IslandStroke}" BorderThickness="0,1,0,0">
+                        <DockPanel Height="42" Margin="16,0">
+                            <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="{DynamicResource TextTertiary}" Text="&#xE76C;" />
+                            <TextBlock x:Name="ExpandedMoreCount" Margin="0,0,8,0" VerticalAlignment="Center" DockPanel.Dock="Left" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" />
                             <TextBlock x:Name="ExpandedMoreText" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextTertiary}" TextTrimming="CharacterEllipsis" />
                         </DockPanel>
                     </Border>
                     <Border x:Name="ExpandedBottomGap" Height="16" />
                 </StackPanel>
 
+                <!-- Screenshots just taken: a floating capsule with their thumbnails (to drag out) and
+                     Delete. A click selects a thumbnail; dragging a selected one takes the
+                     whole selection. No text: the thumbnails and icons say it. The shell floats 8 below the edge. -->
+                <Grid x:Name="ScreenshotView" Width="558" Height="96" Background="Transparent" Visibility="Collapsed">
+                    <DockPanel Margin="20,0">
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="ScreenshotDeleteButton"
+                                    Content="&#xE74D;"
+                                    FontSize="14"
+                                    Foreground="{DynamicResource Danger}"
+                                    Style="{StaticResource RoundIconButton}"
+                                    ToolTip="Move the selected screenshots, or the newest, to the Recycle Bin" />
+                        </StackPanel>
+                        <ItemsControl x:Name="ScreenshotList" Margin="0,0,0,-8" HorizontalAlignment="Left" VerticalAlignment="Center" ItemTemplate="{StaticResource ShotTile}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                    </DockPanel>
+                </Grid>
+
                 <!-- Meeting about to start: countdown ring and Join. A click opens the hub on Today. -->
                 <DockPanel x:Name="LiveView" Width="320" Height="44" Background="Transparent" Cursor="Hand" Visibility="Collapsed">
                     <Grid Width="28" Height="28" Margin="8,0,10,0" DockPanel.Dock="Left">
                         <Ellipse Stroke="{DynamicResource IslandTrack}" StrokeThickness="2.5" />
                         <Path x:Name="LiveRing" Stroke="{DynamicResource Accent}" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                        <TextBlock x:Name="LiveMinutes" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" FontWeight="Bold" />
+                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="{DynamicResource TextSecondary}" Text="&#xE787;" />
                     </Grid>
                     <Button x:Name="JoinButton"
-                            Margin="8,0,7,0"
+                            Margin="8,0,6,0"
                             DockPanel.Dock="Right"
                             Background="{DynamicResource Accent}"
                             Foreground="{DynamicResource OnAccent}"
@@ -415,140 +532,206 @@
 
                 <!-- The hub, on demand (hotkey or click): tabs, one shown at a time. -->
                 <StackPanel x:Name="HubView" Width="560" Background="Transparent" Visibility="Collapsed">
-                    <DockPanel Margin="12,12,12,0">
-                        <Button x:Name="CloseHubButton" Content="&#xE711;" DockPanel.Dock="Right" Style="{StaticResource RoundIconButton}" ToolTip="Close (Esc)" />
+                    <Grid Margin="16,12,16,0">
                         <!-- The hub's shortcuts are in these tooltips and the close button's. -->
-                        <StackPanel x:Name="HubTabs" Orientation="Horizontal">
-                            <Button x:Name="HomeTabButton" Content="Home" Style="{StaticResource TabButton}" ToolTip="Ctrl+Tab or ← → to switch tabs" />
-                            <Button x:Name="TodayTabButton" Content="Today" Style="{StaticResource TabButton}" ToolTip="Ctrl+Tab or ← → to switch tabs" />
-                            <Button x:Name="FocusTabButton" Content="Focus" Style="{StaticResource TabButton}" ToolTip="Ctrl+Tab or ← → to switch tabs" />
-                            <Button x:Name="MediaTabButton" Content="Media" Style="{StaticResource TabButton}" ToolTip="Ctrl+Tab or ← → to switch tabs" />
+                        <StackPanel x:Name="HubTabs" HorizontalAlignment="Center" Orientation="Horizontal">
+                            <Button x:Name="HomeTabButton" Margin="1,0" Padding="12,0" Style="{StaticResource TabButton}" ToolTip="Ctrl+Tab or ← → to switch tabs">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Margin="0,0,6,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE80F;" />
+                                    <TextBlock VerticalAlignment="Center" Text="Home" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="TodayTabButton" Margin="1,0" Padding="12,0" Style="{StaticResource TabButton}" ToolTip="Ctrl+Tab or ← → to switch tabs">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Margin="0,0,6,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE787;" />
+                                    <TextBlock VerticalAlignment="Center" Text="Today" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="FocusTabButton" Margin="1,0" Padding="12,0" Style="{StaticResource TabButton}" ToolTip="Ctrl+Tab or ← → to switch tabs">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Margin="0,0,6,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE916;" />
+                                    <TextBlock VerticalAlignment="Center" Text="Focus" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="MediaTabButton" Margin="1,0" Padding="12,0" Style="{StaticResource TabButton}" ToolTip="Ctrl+Tab or ← → to switch tabs">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Margin="0,0,6,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE8D6;" />
+                                    <TextBlock VerticalAlignment="Center" Text="Media" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="ScreenshotsTabButton" Margin="1,0" Padding="12,0" Style="{StaticResource TabButton}" ToolTip="Ctrl+Tab or ← → to switch tabs">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Margin="0,0,6,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE722;" />
+                                    <TextBlock VerticalAlignment="Center" Text="Screenshots" />
+                                </StackPanel>
+                            </Button>
                         </StackPanel>
-                    </DockPanel>
+                        <Button x:Name="CloseHubButton" HorizontalAlignment="Right" Content="&#xE711;" Style="{StaticResource RoundIconButton}" ToolTip="Close (Esc)" />
+                    </Grid>
 
-                    <Grid Margin="16,14,16,16">
-                        <!-- Home: a little of everything. -->
-                        <StackPanel x:Name="HomeTab">
-                            <TextBlock Style="{StaticResource SectionLabel}" Text="Next up" />
-                            <Border Padding="14,12" Background="{DynamicResource IslandCard}" BorderBrush="{DynamicResource IslandCardStroke}" BorderThickness="1" CornerRadius="14">
-                                <DockPanel>
-                                    <Button x:Name="HomeJoinButton"
-                                            Margin="8,0,0,0"
-                                            DockPanel.Dock="Right"
-                                            Background="{DynamicResource Accent}"
-                                            Foreground="{DynamicResource OnAccent}"
-                                            FontWeight="SemiBold"
-                                            Style="{StaticResource PillButton}">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Margin="0,0,6,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE714;" />
-                                            <TextBlock VerticalAlignment="Center" Text="Join" />
+                    <Grid Margin="16,8,16,16">
+                        <!-- Home: a little of everything, as cards in two columns (the middle column is the gap).
+                             Now playing spans both; the to-do spans both while no device is connected. -->
+                        <Grid x:Name="HomeTab" Margin="0,0,0,-8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Border Grid.Row="0" Grid.Column="0" MinHeight="104" Margin="0,0,0,8" Style="{StaticResource HomeCard}">
+                                <StackPanel>
+                                    <DockPanel Height="24">
+                                        <!-- Caption text, not a pill; a click still opens Today. -->
+                                        <Button x:Name="HomeMoreButton" Padding="0" Background="Transparent" Foreground="{DynamicResource TextTertiary}" FontSize="12" DockPanel.Dock="Right" Style="{StaticResource PillButton}" />
+                                        <TextBlock Margin="0" VerticalAlignment="Center" Style="{StaticResource SectionLabel}" Text="Next up" />
+                                    </DockPanel>
+                                    <Grid Height="56">
+                                        <TextBlock x:Name="HomeNextTitle" VerticalAlignment="Top" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <DockPanel VerticalAlignment="Bottom">
+                                            <Button x:Name="HomeJoinButton"
+                                                    Margin="8,0,0,0"
+                                                    DockPanel.Dock="Right"
+                                                    Background="{DynamicResource Accent}"
+                                                    Foreground="{DynamicResource OnAccent}"
+                                                    Style="{StaticResource PillButton}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Margin="0,0,6,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE714;" />
+                                                    <TextBlock VerticalAlignment="Center" Text="Join" />
+                                                </StackPanel>
+                                            </Button>
+                                            <TextBlock x:Name="HomeNextWhen" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Row="0" Grid.Column="2" MinHeight="104" Margin="0,0,0,8" Style="{StaticResource HomeCard}">
+                                <StackPanel>
+                                    <DockPanel Height="24">
+                                        <TextBlock x:Name="HomeFocusRound" VerticalAlignment="Center" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
+                                        <TextBlock Margin="0" VerticalAlignment="Center" Style="{StaticResource SectionLabel}" Text="Focus" />
+                                    </DockPanel>
+                                    <Grid>
+                                        <DockPanel x:Name="HomeFocusActive" Height="56" Cursor="Hand" Background="Transparent">
+                                            <Grid Width="40" Height="40" Margin="0,0,12,0" DockPanel.Dock="Left">
+                                                <Ellipse Stroke="{DynamicResource IslandTrack}" StrokeThickness="3" />
+                                                <Path x:Name="HomeFocusRing" Stroke="{DynamicResource Accent}" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                                <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="{DynamicResource TextSecondary}" Text="&#xE916;" />
+                                            </Grid>
+                                            <Button x:Name="HomeFocusStopButton" Margin="4,0,0,0" VerticalAlignment="Center" Background="Transparent" Content="&#xE71A;" DockPanel.Dock="Right" Foreground="{DynamicResource TextSecondary}" Style="{StaticResource CircleButton}" ToolTip="Stop" />
+                                            <Button x:Name="HomeFocusPauseButton" VerticalAlignment="Center" DockPanel.Dock="Right" Style="{StaticResource CircleButton}" />
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock x:Name="HomeFocusTitle" FontSize="18" FontWeight="SemiBold" LineHeight="24" LineStackingStrategy="BlockLineHeight" TextTrimming="CharacterEllipsis" Typography.NumeralAlignment="Tabular" />
+                                                <TextBlock x:Name="HomeFocusWhen" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <!-- Idle: quick starts, wrapping because the card is narrow. -->
+                                        <StackPanel x:Name="HomeFocusIdle">
+                                            <TextBlock Margin="0,0,0,8" Foreground="{DynamicResource TextSecondary}" Text="Start a timer" />
+                                            <WrapPanel x:Name="HomeQuickStart">
+                                                <Button Height="28" Margin="0,0,6,6" Padding="12,0" FontSize="12" Content="5 min" Style="{StaticResource PillButton}" Tag="5" />
+                                                <Button Height="28" Margin="0,0,6,6" Padding="12,0" FontSize="12" Content="15 min" Style="{StaticResource PillButton}" Tag="15" />
+                                                <Button Height="28" Margin="0,0,6,6" Padding="12,0" FontSize="12" Content="25 min" Style="{StaticResource PillButton}" Tag="25" />
+                                                <Button Height="28" Margin="0,0,0,6" Padding="12,0" FontSize="12" Content="Pomodoro" Style="{StaticResource PillButton}" Tag="pomodoro" />
+                                            </WrapPanel>
                                         </StackPanel>
-                                    </Button>
-                                    <Button x:Name="HomeMoreButton" Margin="8,0,0,0" DockPanel.Dock="Right" Style="{StaticResource PillButton}" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border x:Name="HomeMedia" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,0,0,8" Style="{StaticResource HomeCard}">
+                                <DockPanel>
+                                    <Border x:Name="HomeMediaArt" Width="56" Height="56" Margin="0,0,12,0" VerticalAlignment="Top" DockPanel.Dock="Left" Background="{DynamicResource IslandChip}" CornerRadius="8">
+                                        <TextBlock x:Name="HomeMediaGlyph" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="20" Foreground="{DynamicResource TextSecondary}" Text="&#xE8D6;" />
+                                    </Border>
+                                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button x:Name="HomeMediaPreviousButton" Width="32" Height="32" Content="&#xE892;" Style="{StaticResource CircleButton}" ToolTip="Previous" />
+                                        <Button x:Name="HomeMediaPlayButton"
+                                                Width="40"
+                                                Height="40"
+                                                Margin="6,0"
+                                                Background="{DynamicResource Accent}"
+                                                FontSize="13"
+                                                Foreground="{DynamicResource OnAccent}"
+                                                Style="{StaticResource CircleButton}" />
+                                        <Button x:Name="HomeMediaNextButton" Width="32" Height="32" Content="&#xE893;" Style="{StaticResource CircleButton}" ToolTip="Next" />
+                                    </StackPanel>
                                     <StackPanel VerticalAlignment="Center">
-                                        <TextBlock x:Name="HomeNextTitle" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock x:Name="HomeNextWhen" Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource TextTertiary}" TextTrimming="CharacterEllipsis" />
+                                        <StackPanel x:Name="HomeMediaText" Background="Transparent" Cursor="Hand">
+                                            <TextBlock x:Name="HomeMediaTitle" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock x:Name="HomeMediaDetail" Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource TextTertiary}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <!-- Progress and times; hides when the app reports none (browsers often don't). -->
+                                        <StackPanel x:Name="HomeMediaTimeline" Margin="0,8,0,0">
+                                            <Grid Height="4">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition x:Name="HomeProgressDone" Width="0*" />
+                                                    <ColumnDefinition x:Name="HomeProgressLeft" Width="1*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Grid.ColumnSpan="2" Background="{DynamicResource IslandTrack}" CornerRadius="2" />
+                                                <Border Background="{DynamicResource Accent}" CornerRadius="2" />
+                                            </Grid>
+                                            <DockPanel Margin="0,4,0,0">
+                                                <TextBlock x:Name="HomeMediaDurationText" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource TextTertiary}" Typography.NumeralAlignment="Tabular" />
+                                                <TextBlock x:Name="HomeMediaPositionText" FontSize="12" Foreground="{DynamicResource TextTertiary}" Typography.NumeralAlignment="Tabular" />
+                                            </DockPanel>
+                                        </StackPanel>
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
 
-                            <TextBlock Margin="0,16,0,8" Style="{StaticResource SectionLabel}" Text="Focus" />
-                            <Border Padding="12,10" Background="{DynamicResource IslandCard}" BorderBrush="{DynamicResource IslandCardStroke}" BorderThickness="1" CornerRadius="14">
-                                <Grid>
-                                    <DockPanel x:Name="HomeFocusActive" Cursor="Hand" Background="Transparent">
-                                        <Grid Width="44" Height="44" Margin="0,0,12,0" DockPanel.Dock="Left">
-                                            <Ellipse Stroke="{DynamicResource IslandTrack}" StrokeThickness="4" />
-                                            <Path x:Name="HomeFocusRing" Stroke="{DynamicResource Accent}" StrokeThickness="4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                            <TextBlock x:Name="HomeFocusMinutes" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" FontWeight="Bold" />
-                                        </Grid>
-                                        <Button x:Name="HomeFocusStopButton" Margin="6,0,0,0" Content="&#xE71A;" DockPanel.Dock="Right" Style="{StaticResource CircleButton}" ToolTip="Stop" />
-                                        <Button x:Name="HomeFocusPauseButton" DockPanel.Dock="Right" Style="{StaticResource CircleButton}" />
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock x:Name="HomeFocusTitle" FontSize="14" FontWeight="SemiBold" />
-                                            <TextBlock x:Name="HomeFocusWhen" Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource TextTertiary}" Typography.NumeralAlignment="Tabular" />
-                                        </StackPanel>
+                            <Border x:Name="HomeTodoCard" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,0,0,8" Style="{StaticResource HomeCard}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <TextBlock x:Name="HomeTodoCount" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
+                                        <TextBlock Margin="0" Style="{StaticResource SectionLabel}" Text="To-do" />
                                     </DockPanel>
-                                    <DockPanel x:Name="HomeFocusIdle">
-                                        <StackPanel x:Name="HomeQuickStart" DockPanel.Dock="Right" Orientation="Horizontal">
-                                            <Button Margin="0,0,6,0" Content="5 min" Style="{StaticResource PillButton}" Tag="5" />
-                                            <Button Margin="0,0,6,0" Content="15 min" Style="{StaticResource PillButton}" Tag="15" />
-                                            <Button Margin="0,0,6,0" Content="25 min" Style="{StaticResource PillButton}" Tag="25" />
-                                            <Button Content="Pomodoro" Style="{StaticResource PillButton}" Tag="pomodoro" />
-                                        </StackPanel>
-                                        <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}" Text="Start a timer" />
-                                    </DockPanel>
-                                </Grid>
+                                    <ItemsControl x:Name="HomeTodoList" ItemTemplate="{StaticResource TodoTemplate}" />
+                                    <TextBox x:Name="HomeTodoAdd" Margin="0,6,0,0" Style="{StaticResource AddBox}" Tag="Add a task" />
+                                </StackPanel>
                             </Border>
 
-                            <StackPanel x:Name="HomeMedia">
-                                <TextBlock Margin="0,16,0,8" Style="{StaticResource SectionLabel}" Text="Now playing" />
-                                <Border Padding="12,10" Background="{DynamicResource IslandCard}" BorderBrush="{DynamicResource IslandCardStroke}" BorderThickness="1" CornerRadius="14">
-                                    <DockPanel>
-                                        <Border x:Name="HomeMediaArt" Width="56" Height="56" Margin="0,0,12,0" DockPanel.Dock="Left" Background="{DynamicResource IslandChip}" CornerRadius="8">
-                                            <TextBlock x:Name="HomeMediaGlyph" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="20" Foreground="{DynamicResource TextSecondary}" Text="&#xE8D6;" />
-                                        </Border>
-                                        <StackPanel VerticalAlignment="Center" DockPanel.Dock="Right" Orientation="Horizontal">
-                                            <Button x:Name="HomeMediaPreviousButton" Content="&#xE892;" Style="{StaticResource CircleButton}" ToolTip="Previous" />
-                                            <Button x:Name="HomeMediaPlayButton"
-                                                    Width="40"
-                                                    Height="40"
-                                                    Margin="6,0"
-                                                    Background="{DynamicResource Accent}"
-                                                    FontSize="13"
-                                                    Foreground="{DynamicResource OnAccent}"
-                                                    Style="{StaticResource CircleButton}" />
-                                            <Button x:Name="HomeMediaNextButton" Content="&#xE893;" Style="{StaticResource CircleButton}" ToolTip="Next" />
-                                        </StackPanel>
-                                        <StackPanel x:Name="HomeMediaText" VerticalAlignment="Center" Background="Transparent" Cursor="Hand">
-                                            <TextBlock x:Name="HomeMediaTitle" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock x:Name="HomeMediaDetail" Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource TextTertiary}" TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
-                                    </DockPanel>
-                                </Border>
-                            </StackPanel>
-
-                            <DockPanel Margin="0,16,0,8">
-                                <TextBlock x:Name="HomeTodoCount" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
-                                <TextBlock Margin="0" Style="{StaticResource SectionLabel}" Text="To-do" />
-                            </DockPanel>
-                            <ItemsControl x:Name="HomeTodoList" ItemTemplate="{StaticResource TodoTemplate}" />
-                            <TextBox x:Name="HomeTodoAdd" Margin="0,6,0,0" Style="{StaticResource AddBox}" Tag="Add a task" />
-
-                            <StackPanel x:Name="HomeDevices">
-                                <TextBlock Margin="0,16,0,4" Style="{StaticResource SectionLabel}" Text="Devices" />
-                                <ItemsControl x:Name="HomeDeviceList" ItemTemplate="{StaticResource DeviceTemplate}" />
-                            </StackPanel>
-                        </StackPanel>
+                            <Border x:Name="HomeDevices" Grid.Row="2" Grid.Column="2" Margin="0,0,0,8" Style="{StaticResource HomeCard}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SectionLabel}" Text="Devices" />
+                                    <ItemsControl x:Name="HomeDeviceList" ItemTemplate="{StaticResource DeviceTemplate}" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
 
                         <!-- Today: the agenda. -->
                         <StackPanel x:Name="TodayTab" Visibility="Collapsed">
-                            <StackPanel Margin="0,0,0,0" Orientation="Horizontal">
-                                <TextBlock Style="{StaticResource SectionLabel}" Text="Agenda" />
-                                <TextBlock x:Name="AgendaDate" Margin="6,0,0,8" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
-                            </StackPanel>
-                            <ItemsControl x:Name="AgendaList" Margin="-4,0">
+                            <!-- The date is the heading; rows are 60 high with a fixed 88 slot for Join, so the text never shifts. -->
+                            <TextBlock x:Name="AgendaDate" Height="24" Margin="8,0,0,8" Style="{StaticResource SectionLabel}" />
+                            <ItemsControl x:Name="AgendaList">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border MinHeight="52" Margin="0,0,0,4" Padding="10,6" Background="{Binding Background}" CornerRadius="12" Opacity="{Binding Opacity}">
+                                        <Border Height="60" Margin="0,0,0,8" Padding="8,0" Background="{Binding Background}" CornerRadius="8">
                                             <DockPanel>
-                                                <TextBlock Width="44" VerticalAlignment="Center" DockPanel.Dock="Left" FontWeight="SemiBold" Foreground="{Binding TimeBrush}" Text="{Binding Time}" />
+                                                <TextBlock Width="48" VerticalAlignment="Center" DockPanel.Dock="Left" FontWeight="SemiBold" Foreground="{Binding TimeBrush}" Text="{Binding Time}" Typography.NumeralAlignment="Tabular" />
                                                 <Ellipse Width="8" Height="8" Margin="0,0,12,0" VerticalAlignment="Center" DockPanel.Dock="Left" Fill="{Binding Dot}" />
-                                                <Button Margin="8,0,0,0"
-                                                        DockPanel.Dock="Right"
-                                                        Background="{DynamicResource Accent}"
-                                                        Command="{Binding Join}"
-                                                        Foreground="{DynamicResource OnAccent}"
-                                                        FontWeight="SemiBold"
-                                                        Style="{StaticResource PillButton}"
-                                                        Visibility="{Binding JoinVisibility}">
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <TextBlock Margin="0,0,6,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE714;" />
-                                                        <TextBlock VerticalAlignment="Center" Text="Join" />
-                                                    </StackPanel>
-                                                </Button>
+                                                <Grid Width="88" Margin="12,0,0,0" DockPanel.Dock="Right">
+                                                    <Button HorizontalAlignment="Right"
+                                                            Background="{DynamicResource Accent}"
+                                                            Command="{Binding Join}"
+                                                            Foreground="{DynamicResource OnAccent}"
+                                                            Style="{StaticResource PillButton}"
+                                                            Visibility="{Binding JoinVisibility}">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Margin="0,0,6,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE714;" />
+                                                            <TextBlock VerticalAlignment="Center" Text="Join" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                </Grid>
                                                 <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiary}" Text="{Binding Detail}" />
+                                                    <TextBlock FontWeight="SemiBold" Foreground="{Binding TitleBrush}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock FontSize="12" Foreground="{Binding DetailBrush}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
                                                 </StackPanel>
                                             </DockPanel>
                                         </Border>
@@ -566,7 +749,7 @@
                                 <TextBlock x:Name="TodayTodoCount" Margin="6,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
                                 <TextBlock Margin="0" VerticalAlignment="Center" Style="{StaticResource SectionLabel}" Text="To-do" />
                             </DockPanel>
-                            <ScrollViewer MaxHeight="252" VerticalScrollBarVisibility="Auto">
+                            <ScrollViewer x:Name="TodayTodoScroll" MaxHeight="252" VerticalScrollBarVisibility="Auto">
                                 <ItemsControl x:Name="TodayTodoList" Margin="6,0" ItemTemplate="{StaticResource TodoTemplate}" />
                             </ScrollViewer>
                             <TextBox x:Name="TodayTodoAdd" Margin="0,6,0,0" Style="{StaticResource AddBox}" Tag="Add a task" />
@@ -576,6 +759,8 @@
                         <StackPanel x:Name="FocusTab" Visibility="Collapsed">
                             <DockPanel>
                                 <Button x:Name="FocusStopButton"
+                                        Width="36"
+                                        Height="36"
                                         Margin="8,0,0,0"
                                         VerticalAlignment="Center"
                                         Content="&#xE71A;"
@@ -583,8 +768,8 @@
                                         Style="{StaticResource CircleButton}"
                                         ToolTip="Stop" />
                                 <Button x:Name="FocusPlayButton"
-                                        Width="40"
-                                        Height="40"
+                                        Width="36"
+                                        Height="36"
                                         VerticalAlignment="Center"
                                         Background="{DynamicResource Accent}"
                                         DockPanel.Dock="Right"
@@ -592,43 +777,62 @@
                                         Foreground="{DynamicResource OnAccent}"
                                         Style="{StaticResource CircleButton}" />
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock x:Name="FocusTime" FontSize="36" FontWeight="SemiBold" LineHeight="40" LineStackingStrategy="BlockLineHeight" Typography.NumeralAlignment="Tabular" />
-                                    <TextBlock x:Name="FocusPhaseText" FontSize="12" Foreground="{DynamicResource TextTertiary}" Typography.NumeralAlignment="Tabular" />
+                                    <TextBlock x:Name="FocusTime" FontSize="32" FontWeight="SemiBold" LineHeight="40" LineStackingStrategy="BlockLineHeight" Typography.NumeralAlignment="Tabular" />
+                                    <TextBlock x:Name="FocusPhaseText" FontSize="12" Foreground="{DynamicResource TextSecondary}" Typography.NumeralAlignment="Tabular" />
                                 </StackPanel>
                             </DockPanel>
 
                             <!-- One bar per phase, as wide as it is long; built from code. -->
-                            <Grid x:Name="FocusTimeline" Height="28" Margin="0,12,0,0" />
-                            <Grid Margin="0,6,0,0">
+                            <Grid x:Name="FocusTimeline" Height="24" Margin="0,12,0,0" />
+                            <Grid Margin="0,4,0,0">
                                 <TextBlock x:Name="FocusStartText" HorizontalAlignment="Left" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
                                 <TextBlock x:Name="FocusLongText" HorizontalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
                                 <TextBlock x:Name="FocusEndText" HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
                             </Grid>
 
                             <DockPanel x:Name="FocusNextRow" Margin="0,12,0,0">
-                                <Ellipse x:Name="FocusNextDot" Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center" DockPanel.Dock="Left" />
-                                <Button x:Name="FocusSkipButton" Height="28" DockPanel.Dock="Right" Style="{StaticResource PillButton}" />
-                                <TextBlock x:Name="FocusNextText" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                <Button x:Name="FocusSkipButton" DockPanel.Dock="Right" Style="{StaticResource PillButton}" />
+                                <TextBlock x:Name="FocusNextText" VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
                             </DockPanel>
 
                             <!-- Idle: a plain timer instead of the cycle. -->
                             <StackPanel x:Name="FocusQuickStart" Margin="0,12,0,0" Orientation="Horizontal">
                                 <TextBlock Margin="0,0,10,0" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}" Text="Or a plain timer" />
-                                <Button Height="28" Margin="0,0,6,0" Content="5 min" Style="{StaticResource PillButton}" Tag="5" />
-                                <Button Height="28" Margin="0,0,6,0" Content="15 min" Style="{StaticResource PillButton}" Tag="15" />
-                                <Button Height="28" Margin="0,0,6,0" Content="25 min" Style="{StaticResource PillButton}" Tag="25" />
-                                <TextBox x:Name="CustomMinutes" Width="120" Height="28" Style="{StaticResource AddBox}" Tag="Custom min" />
+                                <Button Height="28" Margin="0,0,6,0" Padding="12,0" FontSize="12" Content="5 min" Style="{StaticResource PillButton}" Tag="5" />
+                                <Button Height="28" Margin="0,0,6,0" Padding="12,0" FontSize="12" Content="15 min" Style="{StaticResource PillButton}" Tag="15" />
+                                <Button Height="28" Margin="0,0,6,0" Padding="12,0" FontSize="12" Content="25 min" Style="{StaticResource PillButton}" Tag="25" />
+                                <TextBox x:Name="CustomMinutes" Width="120" Height="28" FontSize="12" Style="{StaticResource AddBox}" Tag="Custom min" />
                             </StackPanel>
 
-                            <Border Height="1" Margin="0,12" Background="{DynamicResource Divider}" />
+                            <Border Height="1" Margin="0,12" Background="{DynamicResource IslandStroke}" />
 
-                            <!-- The cycle's settings: each click steps to the next value. -->
-                            <StackPanel Orientation="Horizontal">
-                                <Button x:Name="FocusLengthButton" Height="28" Margin="0,0,6,0" Style="{StaticResource PillButton}" ToolTip="Focus length: click to change" />
-                                <Button x:Name="BreakLengthButton" Height="28" Margin="0,0,6,0" Style="{StaticResource PillButton}" ToolTip="Break length: click to change" />
-                                <Button x:Name="LongBreakLengthButton" Height="28" Margin="0,0,6,0" Style="{StaticResource PillButton}" ToolTip="Long break length: click to change" />
-                                <Button x:Name="RoundsButton" Height="28" Style="{StaticResource PillButton}" ToolTip="Rounds before the long break: click to change" />
-                            </StackPanel>
+                            <!-- The cycle's settings: a label over its value; each click steps to the next value. -->
+                            <UniformGrid Columns="4" Margin="-8,0">
+                                <Button x:Name="FocusLengthButton" Style="{StaticResource SettingButton}" ToolTip="Focus length: click to change">
+                                    <StackPanel>
+                                        <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiary}" Text="Focus" />
+                                        <TextBlock x:Name="FocusLengthValue" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="BreakLengthButton" Style="{StaticResource SettingButton}" ToolTip="Break length: click to change">
+                                    <StackPanel>
+                                        <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiary}" Text="Break" />
+                                        <TextBlock x:Name="BreakLengthValue" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="LongBreakLengthButton" Style="{StaticResource SettingButton}" ToolTip="Long break length: click to change">
+                                    <StackPanel>
+                                        <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiary}" Text="Long break" />
+                                        <TextBlock x:Name="LongBreakLengthValue" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="RoundsButton" Style="{StaticResource SettingButton}" ToolTip="Rounds before the long break: click to change">
+                                    <StackPanel>
+                                        <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiary}" Text="Rounds" />
+                                        <TextBlock x:Name="RoundsValue" />
+                                    </StackPanel>
+                                </Button>
+                            </UniformGrid>
                         </StackPanel>
 
                         <!-- Media: what's playing, by app. -->
@@ -672,6 +876,45 @@
                                        Text="Nothing is playing. Music or a video from any app shows up here."
                                        TextWrapping="Wrap" />
                         </StackPanel>
+
+                        <!-- Screenshots: the newest in the Screenshots folder, by day. The folder is the store. -->
+                        <StackPanel x:Name="ScreenshotsTab" Visibility="Collapsed">
+                            <ScrollViewer x:Name="LibraryScroll" MaxHeight="252" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl x:Name="LibraryGroups">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel>
+                                                <TextBlock Height="16" Style="{StaticResource SectionLabel}" Text="{Binding Name}" />
+                                                <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource ShotTile}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <WrapPanel />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                            <TextBlock x:Name="LibraryEmpty"
+                                       Margin="0,8,0,4"
+                                       Foreground="{DynamicResource TextTertiary}"
+                                       Text="No screenshots yet. Press Win+Shift+S or Win+PrtScn."
+                                       Visibility="Collapsed" />
+                            <Grid Height="36" Margin="0,4,0,0">
+                                <TextBlock x:Name="LibraryCount" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
+                                <DockPanel x:Name="LibrarySelection" Visibility="Collapsed">
+                                    <Button x:Name="LibraryClearButton" Content="&#xE711;" DockPanel.Dock="Right" Style="{StaticResource RoundIconButton}" ToolTip="Clear selection" />
+                                    <Button x:Name="LibraryDeleteButton" Content="&#xE74D;" DockPanel.Dock="Right" Foreground="{DynamicResource Danger}" Style="{StaticResource RoundIconButton}" ToolTip="Move the selected screenshots to the Recycle Bin" />
+                                    <Button x:Name="LibraryShowButton" Content="&#xE838;" DockPanel.Dock="Right" Style="{StaticResource RoundIconButton}" ToolTip="Show in folder" />
+                                    <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+                                        <TextBlock x:Name="LibrarySelectionText" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="LibrarySelectionSize" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Grid>
+                        </StackPanel>
                     </Grid>
                 </StackPanel>
             </Grid>
@@ -691,27 +934,28 @@
                 Visibility="Collapsed">
             <Grid>
             <Ellipse x:Name="SideArt" Width="30" Height="30" Visibility="Collapsed" />
-            <Grid x:Name="SideTimer" Width="30" Height="30">
-                <Ellipse Stroke="{DynamicResource IslandTrack}" StrokeThickness="3" />
-                <Path x:Name="SideRing" Stroke="{DynamicResource Accent}" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                <TextBlock x:Name="SideMinutes" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" FontWeight="Bold" />
+            <Grid x:Name="SideTimer" Width="32" Height="32">
+                <Ellipse Stroke="{DynamicResource IslandTrack}" StrokeThickness="2.5" />
+                <Path x:Name="SideRing" Stroke="{DynamicResource Accent}" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                <TextBlock x:Name="SideMinutes" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" />
             </Grid>
             <TextBlock x:Name="SideMusicGlyph" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="{DynamicResource Accent}" Text="&#xE8D6;" Visibility="Collapsed" />
             </Grid>
         </Border>
         </StackPanel>
 
-        <!-- Time left before a compact notification goes away. -->
+        <!-- Time left before a compact notification goes away; it sits inside the island's bottom edge. -->
         <Border x:Name="Countdown"
-                Width="120"
-                Height="3"
-                Margin="0,62,0,0"
+                Width="80"
+                Height="2"
+                Margin="0,55,0,0"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Top"
                 Background="{DynamicResource IslandTrack}"
-                CornerRadius="2"
+                CornerRadius="1"
+                IsHitTestVisible="False"
                 Visibility="Collapsed">
-            <Border x:Name="CountdownFill" HorizontalAlignment="Left" Width="120" Background="{DynamicResource Accent}" CornerRadius="2" />
+            <Border x:Name="CountdownFill" HorizontalAlignment="Left" Width="80" Background="{DynamicResource Accent}" CornerRadius="1" />
         </Border>
     </Grid>
 </Window>

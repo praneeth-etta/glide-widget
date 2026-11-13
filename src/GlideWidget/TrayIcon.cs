@@ -15,6 +15,7 @@ internal sealed class TrayIcon : IDisposable
     private const int ExitCommand = 3;
     private const int SampleNotificationCommand = 4;
     private const int SampleMeetingCommand = 5;
+    private const int ScreenshotsCommand = 6;
 
     private readonly HwndSource _host;
     private readonly uint _taskbarCreatedMessage;
@@ -28,6 +29,12 @@ internal sealed class TrayIcon : IDisposable
     // Try the island before it has real sources (milestone 13b).
     public event Action? SampleNotificationRequested;
     public event Action? SampleMeetingRequested;
+
+    /// <summary>Turns the island's screenshot alert and the hub's Screenshots tab on or off.</summary>
+    public event Action? ScreenshotsToggled;
+
+    /// <summary>Asked each time the menu opens, for the check mark.</summary>
+    public Func<bool>? ScreenshotsEnabled { get; set; }
 
     public TrayIcon(HwndSource host)
     {
@@ -132,6 +139,7 @@ internal sealed class TrayIcon : IDisposable
         AppendMenu(menu, MF_SEPARATOR, 0, "");
         AppendMenu(menu, MF_STRING, SampleNotificationCommand, "Island: sample notification");
         AppendMenu(menu, MF_STRING, SampleMeetingCommand, "Island: sample meeting in 4 min");
+        AppendMenu(menu, MF_STRING | (ScreenshotsEnabled?.Invoke() == true ? MF_CHECKED : 0), ScreenshotsCommand, "Island: screenshots");
         AppendMenu(menu, MF_SEPARATOR, 0, "");
         AppendMenu(menu, MF_STRING, ExitCommand, "Exit");
         GetCursorPos(out var pt);
@@ -149,6 +157,7 @@ internal sealed class TrayIcon : IDisposable
             case ExitCommand: ExitRequested?.Invoke(); break;
             case SampleNotificationCommand: SampleNotificationRequested?.Invoke(); break;
             case SampleMeetingCommand: SampleMeetingRequested?.Invoke(); break;
+            case ScreenshotsCommand: ScreenshotsToggled?.Invoke(); break;
         }
     }
 
