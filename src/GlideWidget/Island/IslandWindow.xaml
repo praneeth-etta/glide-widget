@@ -101,32 +101,19 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Bg" Property="Background" Value="{DynamicResource ItemSelected}" />
                             </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bg" Property="Opacity" Value="0.35" />
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
 
-        <!-- One of the Focus tab's four settings: a small label over its value. Click steps it. -->
-        <Style x:Key="SettingButton" TargetType="Button">
-            <Setter Property="Height" Value="40" />
-            <Setter Property="HorizontalContentAlignment" Value="Left" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bg" Background="Transparent" CornerRadius="8" Padding="8,2">
-                            <ContentPresenter VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource ItemHover}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
+        <!-- One of the Focus tab's four settings: a label over its value, with - and + to step it. -->
+        <Style x:Key="SettingCard" TargetType="Border">
+            <Setter Property="Height" Value="44" />
+            <Setter Property="Padding" Value="8,2,4,2" />
         </Style>
         <!-- A hub tab; the selected one is set from code. -->
         <Style x:Key="TabButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
@@ -257,7 +244,19 @@
                             ToolTip="Delete"
                             Visibility="Hidden" />
                     <TextBlock Width="104" Margin="8,0,4,0" VerticalAlignment="Center" DockPanel.Dock="Right" FontSize="12" Foreground="{Binding DueBrush}" Text="{Binding DueText}" TextAlignment="Right" Typography.NumeralAlignment="Tabular" />
-                    <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Opacity="{Binding Opacity}" Text="{Binding Text}" TextDecorations="{Binding Decorations}" TextTrimming="CharacterEllipsis" />
+                    <!-- Double-click the text to edit it: Enter saves, Esc cancels, clicking away saves. -->
+                    <Grid Margin="10,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Opacity="{Binding Opacity}"
+                                   Text="{Binding Text}"
+                                   TextDecorations="{Binding Decorations}"
+                                   TextTrimming="CharacterEllipsis"
+                                   MouseLeftButtonDown="TodoText_MouseLeftButtonDown" />
+                        <TextBox Height="28"
+                                 KeyDown="TodoEditor_KeyDown"
+                                 LostKeyboardFocus="TodoEditor_LostKeyboardFocus"
+                                 Style="{StaticResource AddBox}"
+                                 Visibility="Collapsed" />
+                    </Grid>
                 </DockPanel>
             </Border>
             <DataTemplate.Triggers>
@@ -381,6 +380,7 @@
                             <Path x:Name="GlyphRing" Stroke="{DynamicResource Accent}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                         </Grid>
                         <TextBlock x:Name="GlyphTime" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" />
+                        <TextBlock x:Name="GlyphPaused" Margin="5,0,0,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="10" Foreground="{DynamicResource TextTertiary}" Text="&#xE769;" Visibility="Collapsed" />
                     </StackPanel>
                     <Ellipse x:Name="GlyphMusicSeparator" Width="3" Height="3" Margin="7,0" VerticalAlignment="Center" Fill="{DynamicResource TextTertiary}" />
                     <!-- Music bars: accent while playing, grey while paused (set from code). -->
@@ -730,7 +730,7 @@
                                                     </Button>
                                                 </Grid>
                                                 <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock FontWeight="SemiBold" Foreground="{Binding TitleBrush}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock FontWeight="SemiBold" Foreground="{Binding TitleBrush}" Text="{Binding Title}" TextDecorations="{Binding Decorations}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
                                                     <TextBlock FontSize="12" Foreground="{Binding DetailBrush}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
                                                 </StackPanel>
                                             </DockPanel>
@@ -745,8 +745,8 @@
                                        Visibility="Collapsed" />
 
                             <DockPanel Margin="0,16,0,8">
-                                <Button x:Name="ClearDoneButton" Height="24" Padding="10,0" Content="Clear done" DockPanel.Dock="Right" Style="{StaticResource PillButton}" />
-                                <TextBlock x:Name="TodayTodoCount" Margin="6,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
+                                <Button x:Name="ClearDoneButton" Height="24" MinWidth="84" Padding="10,0" Content="Clear done" DockPanel.Dock="Right" Style="{StaticResource PillButton}" />
+                                <TextBlock x:Name="TodayTodoCount" Margin="0,0,10,0" VerticalAlignment="Center" DockPanel.Dock="Right" Foreground="{DynamicResource TextTertiary}" Style="{StaticResource SectionLabel}" />
                                 <TextBlock Margin="0" VerticalAlignment="Center" Style="{StaticResource SectionLabel}" Text="To-do" />
                             </DockPanel>
                             <ScrollViewer x:Name="TodayTodoScroll" MaxHeight="252" VerticalScrollBarVisibility="Auto">
@@ -806,32 +806,56 @@
 
                             <Border Height="1" Margin="0,12" Background="{DynamicResource IslandStroke}" />
 
-                            <!-- The cycle's settings: a label over its value; each click steps to the next value. -->
+                            <!-- The cycle's settings: a label over its value; - and + step it down and up. -->
                             <UniformGrid Columns="4" Margin="-8,0">
-                                <Button x:Name="FocusLengthButton" Style="{StaticResource SettingButton}" ToolTip="Focus length: click to change">
-                                    <StackPanel>
-                                        <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiary}" Text="Focus" />
-                                        <TextBlock x:Name="FocusLengthValue" />
-                                    </StackPanel>
-                                </Button>
-                                <Button x:Name="BreakLengthButton" Style="{StaticResource SettingButton}" ToolTip="Break length: click to change">
-                                    <StackPanel>
-                                        <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiary}" Text="Break" />
-                                        <TextBlock x:Name="BreakLengthValue" />
-                                    </StackPanel>
-                                </Button>
-                                <Button x:Name="LongBreakLengthButton" Style="{StaticResource SettingButton}" ToolTip="Long break length: click to change">
-                                    <StackPanel>
-                                        <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiary}" Text="Long break" />
-                                        <TextBlock x:Name="LongBreakLengthValue" />
-                                    </StackPanel>
-                                </Button>
-                                <Button x:Name="RoundsButton" Style="{StaticResource SettingButton}" ToolTip="Rounds before the long break: click to change">
-                                    <StackPanel>
-                                        <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiary}" Text="Rounds" />
-                                        <TextBlock x:Name="RoundsValue" />
-                                    </StackPanel>
-                                </Button>
+                                <Border Style="{StaticResource SettingCard}">
+                                    <DockPanel>
+                                        <StackPanel VerticalAlignment="Center" DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <Button x:Name="FocusLengthDown" Width="24" Height="24" Content="&#xE738;" Style="{StaticResource RoundIconButton}" ToolTip="Shorter focus" />
+                                            <Button x:Name="FocusLengthUp" Width="24" Height="24" Content="&#xE710;" Style="{StaticResource RoundIconButton}" ToolTip="Longer focus" />
+                                        </StackPanel>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondary}" Text="Focus" />
+                                            <TextBlock x:Name="FocusLengthValue" Foreground="{DynamicResource PanelForeground}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <Border Style="{StaticResource SettingCard}">
+                                    <DockPanel>
+                                        <StackPanel VerticalAlignment="Center" DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <Button x:Name="BreakLengthDown" Width="24" Height="24" Content="&#xE738;" Style="{StaticResource RoundIconButton}" ToolTip="Shorter break" />
+                                            <Button x:Name="BreakLengthUp" Width="24" Height="24" Content="&#xE710;" Style="{StaticResource RoundIconButton}" ToolTip="Longer break" />
+                                        </StackPanel>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondary}" Text="Break" />
+                                            <TextBlock x:Name="BreakLengthValue" Foreground="{DynamicResource PanelForeground}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <Border Style="{StaticResource SettingCard}">
+                                    <DockPanel>
+                                        <StackPanel VerticalAlignment="Center" DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <Button x:Name="LongBreakLengthDown" Width="24" Height="24" Content="&#xE738;" Style="{StaticResource RoundIconButton}" ToolTip="Shorter long break" />
+                                            <Button x:Name="LongBreakLengthUp" Width="24" Height="24" Content="&#xE710;" Style="{StaticResource RoundIconButton}" ToolTip="Longer long break" />
+                                        </StackPanel>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondary}" Text="Long break" />
+                                            <TextBlock x:Name="LongBreakLengthValue" Foreground="{DynamicResource PanelForeground}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <Border Style="{StaticResource SettingCard}">
+                                    <DockPanel>
+                                        <StackPanel VerticalAlignment="Center" DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <Button x:Name="RoundsDown" Width="24" Height="24" Content="&#xE738;" Style="{StaticResource RoundIconButton}" ToolTip="Fewer" />
+                                            <Button x:Name="RoundsUp" Width="24" Height="24" Content="&#xE710;" Style="{StaticResource RoundIconButton}" ToolTip="More" />
+                                        </StackPanel>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondary}" Text="Rounds" />
+                                            <TextBlock x:Name="RoundsValue" Foreground="{DynamicResource PanelForeground}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
                             </UniformGrid>
                         </StackPanel>
 
@@ -879,7 +903,7 @@
 
                         <!-- Screenshots: the newest in the Screenshots folder, by day. The folder is the store. -->
                         <StackPanel x:Name="ScreenshotsTab" Visibility="Collapsed">
-                            <ScrollViewer x:Name="LibraryScroll" MaxHeight="252" VerticalScrollBarVisibility="Auto">
+                            <ScrollViewer x:Name="LibraryScroll" VerticalScrollBarVisibility="Auto">
                                 <ItemsControl x:Name="LibraryGroups">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>

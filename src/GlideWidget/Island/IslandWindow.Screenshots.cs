@@ -35,6 +35,8 @@ public partial class IslandWindow
     private const double ThumbGap = 8;
     private const double ScreenshotChrome = 84; // side padding, gap and the delete button
     private const double ScreenshotMaxWidth = 558;
+    // A little under twice the tile, enough for high-DPI screens.
+    private const int AlertDecodeWidth = 192;
 
     private sealed class Shot(string path, DateTime taken)
     {
@@ -219,7 +221,7 @@ public partial class IslandWindow
     /// <summary>Decodes the picture small and off the UI thread; the file isn't kept open.</summary>
     private void LoadThumbnail(Shot shot) => Task.Run(() =>
     {
-        var thumb = DecodeThumbnail(shot.Path);
+        var thumb = DecodeThumbnail(shot.Path, AlertDecodeWidth);
         Dispatcher.BeginInvoke(() =>
         {
             shot.Thumb = thumb;
@@ -228,8 +230,8 @@ public partial class IslandWindow
         });
     });
 
-    /// <summary>The picture decoded to a small size (a little over twice what a tile shows, for high-DPI screens), or null.</summary>
-    private static BitmapSource? DecodeThumbnail(string path)
+    /// <summary>The picture decoded to <paramref name="pixelWidth"/> pixels wide, or null.</summary>
+    private static BitmapSource? DecodeThumbnail(string path, int pixelWidth)
     {
         try
         {
@@ -237,7 +239,7 @@ public partial class IslandWindow
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.DecodePixelWidth = 192;
+            bitmap.DecodePixelWidth = pixelWidth;
             bitmap.StreamSource = stream;
             bitmap.EndInit();
             bitmap.Freeze();
@@ -254,8 +256,13 @@ public partial class IslandWindow
     private void Look(ShotRow row)
     {
         var shot = row.Shot;
-        if (shot.Thumb is not null)
-            shot.ThumbBrush ??= Frozen(new ImageBrush(shot.Thumb) { Stretch = Stretch.UniformToFill });
+        if (shot.Thumb is not null && shot.ThumbBrush is null)
+        {
+            // High quality scaling keeps small text in a screenshot readable when it is shrunk.
+            var brush = new ImageBrush(shot.Thumb) { Stretch = Stretch.UniformToFill };
+            RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
+            shot.ThumbBrush = Frozen(brush);
+        }
         row.Fill = shot.ThumbBrush ?? (Brush)FindResource("IslandChip");
         row.Stroke = (Brush)FindResource(shot.Selected ? "Accent" : "IslandStroke");
     }

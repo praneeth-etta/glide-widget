@@ -22,6 +22,11 @@ public partial class IslandWindow
     private static readonly int[] LongBreakChoices = [10, 15, 20, 30];
     private static readonly int[] RoundChoices = [2, 3, 4, 5, 6];
 
+    /// <summary>One of the Focus tab's settings: its choices, how to read and set it, and its - and + buttons.</summary>
+    private sealed record Setting(int[] Choices, Func<double> Current, Action<int> Apply, Button Down, Button Up);
+
+    private List<Setting> _settings = [];
+
     private DispatcherTimer? _tick;
 
     // The timeline's bars and their filled part, rebuilt only when the phases change.
@@ -49,10 +54,18 @@ public partial class IslandWindow
         FocusPlayButton.Click += (_, _) => Play();
         FocusStopButton.Click += (_, _) => _timer.Stop();
         FocusSkipButton.Click += (_, _) => _timer.StartNext();
-        FocusLengthButton.Click += (_, _) => ChangeSetting(FocusChoices, _timer.FocusLength.TotalMinutes, m => _timer.FocusLength = TimeSpan.FromMinutes(m));
-        BreakLengthButton.Click += (_, _) => ChangeSetting(BreakChoices, _timer.ShortBreakLength.TotalMinutes, m => _timer.ShortBreakLength = TimeSpan.FromMinutes(m));
-        LongBreakLengthButton.Click += (_, _) => ChangeSetting(LongBreakChoices, _timer.LongBreakLength.TotalMinutes, m => _timer.LongBreakLength = TimeSpan.FromMinutes(m));
-        RoundsButton.Click += (_, _) => ChangeSetting(RoundChoices, _timer.Rounds, r => _timer.Rounds = r);
+        _settings =
+        [
+            new(FocusChoices, () => _timer.FocusLength.TotalMinutes, m => _timer.FocusLength = TimeSpan.FromMinutes(m), FocusLengthDown, FocusLengthUp),
+            new(BreakChoices, () => _timer.ShortBreakLength.TotalMinutes, m => _timer.ShortBreakLength = TimeSpan.FromMinutes(m), BreakLengthDown, BreakLengthUp),
+            new(LongBreakChoices, () => _timer.LongBreakLength.TotalMinutes, m => _timer.LongBreakLength = TimeSpan.FromMinutes(m), LongBreakLengthDown, LongBreakLengthUp),
+            new(RoundChoices, () => _timer.Rounds, r => _timer.Rounds = r, RoundsDown, RoundsUp),
+        ];
+        foreach (var setting in _settings)
+        {
+            setting.Down.Click += (_, _) => ChangeSetting(setting, -1);
+            setting.Up.Click += (_, _) => ChangeSetting(setting, 1);
+        }
         HomeQuickStart.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(OnQuickStart));
         FocusQuickStart.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(OnQuickStart));
         CustomMinutes.KeyDown += (_, e) =>
@@ -119,7 +132,7 @@ public partial class IslandWindow
             FocusPhase.Timer => $"{FormatMinutes(_timer.Length)} timer done",
             _ => "Break over",
         };
-        var text = _timer.IsPomodoro ? $"Round {_timer.Round} of {_timer.Rounds} · next: {_timer.NextName}" : "Time's up";
+        var text = _timer.IsPomodoro ? $"Next: {_timer.NextName}" : "Time's up";
         IslandAction next = _timer.IsPomodoro
             ? new(_timer.Phase == FocusPhase.Focus ? "Start break" : "Start focus", _timer.StartNext, Primary: true)
             : new("Done", _timer.Stop, Primary: true);
@@ -128,7 +141,8 @@ public partial class IslandWindow
             Glyph: "",
             Actions: [new("+5 min", () => _timer.Add(TimeSpan.FromMinutes(5))), next],
             Sticky: true,
-            Key: TimerKey));
+            Key: TimerKey,
+            StayCompact: true));
     }
 
     private void PauseOrResume()
@@ -150,11 +164,17 @@ public partial class IslandWindow
 
     private void StartTimer(TimeSpan length) => _timer.StartTimer(length);
 
-    /// <summary>Steps a setting to its next choice (back to the first after the last), and remembers it.</summary>
-    private void ChangeSetting(int[] choices, double current, Action<int> apply)
+    /// <summary>The next choice up (<paramref name="direction"/> 1) or down (-1) from <paramref name="current"/>, or null at the end of the list.</summary>
+    private static int? Step(int[] choices, double current, int direction) => direction > 0
+        ? choices.Where(c => c > current).Cast<int?>().FirstOrDefault()
+        : choices.Where(c => c < current).Cast<int?>().LastOrDefault();
+
+    /// <summary>Steps a setting one choice up or down, and remembers it.</summary>
+    private void ChangeSetting(Setting setting, int direction)
     {
-        var next = choices.FirstOrDefault(c => c > current);
-        apply(next == 0 ? choices[0] : next);
+        if (Step(setting.Choices, setting.Current(), direction) is not int next)
+            return;
+        setting.Apply(next);
         _state.FocusMinutes = (int)_timer.FocusLength.TotalMinutes;
         _state.BreakMinutes = (int)_timer.ShortBreakLength.TotalMinutes;
         _state.LongBreakMinutes = (int)_timer.LongBreakLength.TotalMinutes;
@@ -183,7 +203,10 @@ public partial class IslandWindow
         var pending = _missed.Count > 0;
         GlyphTimer.Visibility = timer ? Visibility.Visible : Visibility.Collapsed;
         GlyphRing.Data = Ring(12, 2, _timer.FractionLeft);
-        GlyphTime.Text = _timer.IsPaused ? $"{FormatLeft(_timer.Left)} ‖" : FormatLeft(_timer.Left);
+        GlyphTime.Text = FormatLeft(_timer.Left);
+        var paused = _timer.IsPaused;
+        GlyphPaused.Visibility = paused ? Visibility.Visible : Visibility.Collapsed;
+        GlyphTimer.ToolTip = paused ? "Timer paused" : null;
         GlyphMusic.Visibility = music ? Visibility.Visible : Visibility.Collapsed;
         foreach (Shape bar in GlyphMusic.Children)
             bar.SetResourceReference(Shape.FillProperty, _media.AnyPlaying ? "Accent" : "TextTertiary");
@@ -272,6 +295,12 @@ public partial class IslandWindow
         BreakLengthValue.Text = $"{_timer.ShortBreakLength.TotalMinutes:0} min";
         LongBreakLengthValue.Text = $"{_timer.LongBreakLength.TotalMinutes:0} min";
         RoundsValue.Text = _timer.Rounds.ToString();
+        foreach (var setting in _settings)
+        {
+            var current = setting.Current();
+            setting.Down.IsEnabled = Step(setting.Choices, current, -1) is not null;
+            setting.Up.IsEnabled = Step(setting.Choices, current, 1) is not null;
+        }
     }
 
     /// <summary>The phases of the cycle in order (a plain timer is one phase), with their lengths.</summary>

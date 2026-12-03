@@ -81,6 +81,7 @@ public partial class IslandWindow : Window
     private readonly List<IslandNotification> _missed = [];
     private readonly HashSet<IslandNotification> _seen = [];
     private readonly HashSet<IslandMeeting> _dismissedLive = [];
+    private bool _meetingsLoaded;
     private readonly WinEventDelegate _foregroundChanged;
     private IntPtr _foregroundHook;
     private IReadOnlyList<IslandMeeting> _meetings = [];
@@ -254,11 +255,22 @@ public partial class IslandWindow : Window
         Update();
     }
 
-    /// <summary>Today's meetings; <paramref name="note"/> explains an empty list (e.g. Outlook isn't running).</summary>
-    internal void SetMeetings(IReadOnlyList<IslandMeeting> meetings, string? note = null)
+    /// <summary>
+    /// Today's meetings; <paramref name="note"/> explains an empty list (e.g. Outlook isn't running).
+    /// Sample data (<paramref name="isSample"/>) skips the startup rule so its alerts show.
+    /// </summary>
+    internal void SetMeetings(IReadOnlyList<IslandMeeting> meetings, string? note = null, bool isSample = false)
     {
         _meetingsNote = note;
         _meetings = meetings.OrderBy(m => m.Start).ToList();
+        // The first list after Glide or Outlook starts: an alert whose time came before now is
+        // old news (the user saw it, or chose not to), so it isn't shown again after a restart.
+        if (!isSample)
+        {
+            if (note is null && !_meetingsLoaded)
+                _dismissedLive.UnionWith(_meetings.Where(m => m.Start - LiveBefore <= DateTime.Now));
+            _meetingsLoaded = note is null;
+        }
         _dismissedLive.RemoveWhere(m => !_meetings.Contains(m));
         Log.Info($"island has {_meetings.Count} meetings today");
         Update();
@@ -274,7 +286,7 @@ public partial class IslandWindow : Window
         if (_shotsVisible && _shots.Count > 0)
             return View.Screenshot;
         if (_notifications.Count > 0)
-            return _hovering ? View.Expanded : View.Compact;
+            return _hovering && !_notifications[0].StayCompact ? View.Expanded : View.Compact;
         if (LiveMeeting() is not null)
             return View.Live;
         // A running timer or music stays in sight as a glyph; hovering grows it into its
@@ -358,7 +370,12 @@ public partial class IslandWindow : Window
     {
         var n = _notifications[0];
         SetIcon(CompactAvatar, CompactInitials, CompactGlyph, CompactArt, n);
+        // Hovering a compact-only one is looking at it, as expanding would be.
+        if (_hovering && n.StayCompact)
+            _seen.Add(n);
         CompactTitle.Text = n.Title;
+        CompactTitle.ToolTip = n.Title;
+        CompactText.ToolTip = n.Text;
         CompactSource.Text = $"{n.Source.Split(" · ")[0]} · {Ago(n.Time)}";
         CompactText.Text = OneLine(n.Text);
         CompactMoreText.Text = $"+{_notifications.Count - 1}";
@@ -514,6 +531,7 @@ public partial class IslandWindow : Window
                 TitleBrush = (Brush)FindResource(past ? "TextTertiary" : "PanelForeground"),
                 DetailBrush = (Brush)FindResource(past ? "TextTertiary" : "TextSecondary"),
                 Dot = (Brush)FindResource(isNext ? "Accent" : "TextTertiary"),
+                Decorations = past ? TextDecorations.Strikethrough : null,
                 JoinVisibility = isNext && m.JoinUrl is not null ? Visibility.Visible : Visibility.Collapsed,
                 Join = new Command(() => Join(m)),
             };
@@ -548,7 +566,8 @@ public partial class IslandWindow : Window
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
-        if (!_hubOpen)
+        // Esc while a task is being edited cancels the edit (its box handles the key).
+        if (!_hubOpen || (_todoEditing && e.Key == Key.Escape))
             return;
         var tabs = Enum.GetValues<HubTab>().Where(t => t != HubTab.Screenshots || ScreenshotsEnabled).ToArray();
         var step = e.Key switch
@@ -726,7 +745,7 @@ public partial class IslandWindow : Window
     private IslandMeeting? LiveMeeting()
     {
         var now = DateTime.Now;
-        return _meetings.FirstOrDefault(m => !_dismissedLive.Contains(m) && now >= m.Start - LiveBefore && now < m.Start + LiveAfter);
+        return _meetings.FirstOrDefault(m => !_dismissedLive.Contains(m) && now >= m.Start - LiveBefore && now < m.Start + LiveAfter && now < m.End);
     }
 
     /// <summary>Wakes up only when the meeting view next needs to change; nothing runs in between.</summary>
@@ -789,6 +808,10 @@ public partial class IslandWindow : Window
         var previous = _shown;
         _shown = next;
         next.Visibility = Visibility.Visible;
+        // The hub's lists (to-dos, screenshots) are only rebuilt in a layout pass, so measuring
+        // first sees the old rows and sizes the shell for them, clipping the new ones.
+        if (next == HubView)
+            next.UpdateLayout();
         next.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
 
         // The screenshot capsule floats 8 below the edge with a stroke all round; every other
@@ -1021,6 +1044,7 @@ public partial class IslandWindow : Window
         public required Brush TitleBrush { get; init; }
         public required Brush DetailBrush { get; init; }
         public required Brush Dot { get; init; }
+        public TextDecorationCollection? Decorations { get; init; }
         public required Visibility JoinVisibility { get; init; }
         public required ICommand Join { get; init; }
     }

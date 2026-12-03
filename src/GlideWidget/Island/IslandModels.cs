@@ -10,6 +10,7 @@ internal sealed record IslandAction(string Label, Action Run, bool Primary = fal
 /// <param name="Image">A picture shown instead of the glyph or initials (album art).</param>
 /// <param name="Transient">Only matters right now (track changed, device connected): not kept as unseen.</param>
 /// <param name="Warning">Shown in the warning colour (battery low).</param>
+/// <param name="StayCompact">Does not grow on hover, so its buttons stay where the pointer found them.</param>
 internal sealed record IslandNotification(
     string Title,
     string Source,
@@ -22,7 +23,8 @@ internal sealed record IslandNotification(
     string? Key = null,
     System.Windows.Media.ImageSource? Image = null,
     bool Transient = false,
-    bool Warning = false);
+    bool Warning = false,
+    bool StayCompact = false);
 
 /// <summary>A meeting on today's calendar.</summary>
 internal sealed record IslandMeeting(

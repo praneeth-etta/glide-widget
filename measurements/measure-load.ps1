@@ -1,8 +1,8 @@
 # Load-then-idle resource test: starts GlideWidget, hovers the island 3x20 times, opens
 # the hub (Ctrl+Alt+Down) and the shelf 10 times each, then samples 60 s and 5 min of
 # idle. Prints memory, threads, handles, GDI/USER objects and CPU after each step.
-# Stops any running instance first and moves the mouse. Results go in MEASUREMENTS.md (same folder),
-# which also says how to prepare a run. From WSL:
+# Stops any running instance first and moves the mouse. Results go in MEASUREMENTS.md (same folder);
+# README.md says how to prepare a run. From WSL:
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -File measurements\measure-load.ps1 -Exe <path to GlideWidget.exe>
 param([string]$Exe)
 Add-Type @'

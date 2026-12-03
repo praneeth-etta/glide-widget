@@ -1,0 +1,26 @@
+<!doctype html><meta charset=utf-8><link rel=stylesheet href=style.css>
+<style>
+body{padding:40px 0 40px 0}
+.shelf{width:380px;background:var(--panel);border:1px solid var(--stroke);border-left:0;border-radius:0 16px 16px 0;padding:14px 14px 0;height:760px;display:flex;flex-direction:column}
+.chips{display:flex;gap:8px;margin:14px 0 12px}.chip{height:32px;padding:0 14px;border-radius:16px;border:1px solid #ffffff1f;background:#ffffff0f;display:flex;align-items:center}
+.chip.on{background:var(--accent-soft);color:#f0d4f6;border-color:#d9a3e655}
+.filter{height:38px;border-radius:6px;background:#ffffff0f;border:1px solid #ffffff1a;border-bottom:2px solid var(--accent);display:flex;align-items:center;gap:10px;padding:0 10px;color:var(--fg3);margin-bottom:6px}
+.grp{font-weight:600;color:var(--fg2);font-size:13px;margin:16px 6px 6px}
+.f{display:flex;align-items:center;height:44px;gap:14px;padding:0 6px;border-radius:6px}.f.sel{background:#ffffff1a}
+.t{width:28px;height:28px;border-radius:5px;display:grid;place-items:center;font-size:11px;font-weight:700;color:#fff}
+.f .n{flex:1}.f .d{color:var(--fg3);font-size:13px}
+.foot{margin-top:auto;border-top:1px solid #ffffff14;height:48px;display:flex;align-items:center;justify-content:space-between;color:var(--fg2);font-size:13px;padding:0 8px}
+</style>
+<div class=shelf>
+ <div class=row style="gap:12px"><span class=ico style="color:var(--fg2)">&#xE76B;</span><b style="font-size:18px;flex:1">Downloads</b><span class=ico>&#xE8F4;</span><span class=ico>&#xE8A7;</span><span class=ico>&#xE712;</span></div>
+ <div class=chips><div class="chip on">Downloads</div><div class=chip>Desktop</div><div class=chip>Documents</div><div class=chip style="width:32px;padding:0;justify-content:center;border-style:dashed"><span class=ico>&#xE710;</span></div></div>
+ <div class=filter><span class=ico>&#xE721;</span>Filter Downloads</div>
+ <div id=list></div>
+ <div class=foot><span>2 folders · 9 files</span><span class=row style="gap:8px"><span class=ico>&#xE8CB;</span>Newest first</span></div>
+</div>
+<script>
+const G=[['Today',[['quarterly-report.pdf','PDF','#d4453a','32 min'],['team-offsite.pptx','PPT','#d0602b','55 min'],['photo-0142.png','IMG','#3b86d4','1 h']]],
+['Yesterday',[['release-notes.zip','ZIP','#c9a227','18:42'],['Receipts','','#f0c14b','Empty'],['project-brief.docx','DOC','#2f6fc4','11:05']]],
+['Earlier this week',[['Invoices','','#f0c14b','Empty'],['survey-data.csv','CSV','#2c8a4f','Mon'],['installer.exe','EXE','#3b6fc4','Mon']]]];
+list.innerHTML=G.map(([g,fs])=>`<div class=grp>${g}</div>`+fs.map(([n,t,c,d],i)=>`<div class="f${n=='project-brief.docx'?' sel':''}"><div class=t style="background:${c};${t?'':'border-radius:3px;height:22px'}">${t}</div><span class=n>${n}</span><span class=d>${d}</span></div>`).join('')).join('');
+</script>

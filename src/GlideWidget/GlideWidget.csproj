@@ -11,7 +11,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <!-- The app is mostly idle with a small GC heap: no background GC thread (short pauses
-         instead), and no profiling of hot methods for recompiling (measurements/FINDINGS.md, F12). -->
+         instead), and no profiling of hot methods for recompiling; see measurements/. -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <TieredPGO>false</TieredPGO>
   </PropertyGroup>

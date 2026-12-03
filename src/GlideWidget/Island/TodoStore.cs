@@ -51,27 +51,45 @@ internal sealed partial class TodoStore
     /// <summary>Adds a task; a trailing "@15:00" (or "@9") sets its due time, today or else tomorrow.</summary>
     public void Add(string text)
     {
-        text = text.Trim();
-        DateTime? due = null;
-        if (DueSuffix().Match(text) is { Success: true } match)
-        {
-            var hour = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
-            var minute = match.Groups[2].Success ? int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture) : 0;
-            if (hour < 24 && minute < 60)
-            {
-                due = DateTime.Today.AddHours(hour).AddMinutes(minute);
-                if (due <= DateTime.Now)
-                    due = due.Value.AddDays(1);
-                text = text[..match.Index].TrimEnd();
-            }
-        }
-        if (text.Length == 0)
+        var (title, due) = ParseDue(text.Trim());
+        if (title.Length == 0)
             return;
         // New tasks go after the open ones, before the done ones.
         var index = _items.FindIndex(i => i.Done);
-        _items.Insert(index < 0 ? _items.Count : index, new TodoItem { Text = text, Due = due });
+        _items.Insert(index < 0 ? _items.Count : index, new TodoItem { Text = title, Due = due });
         Log.Info($"todo added{(due is null ? "" : $", due {due:g}")}");
         Save();
+    }
+
+    /// <summary>Changes a task's text. A trailing "@15:00" sets a new due time as when adding; without one the due time stays.</summary>
+    public void Edit(TodoItem item, string text)
+    {
+        var (title, due) = ParseDue(text.Trim());
+        if (title.Length == 0 || (title == item.Text && due is null))
+            return;
+        item.Text = title;
+        if (due is not null)
+        {
+            item.Due = due;
+            item.Alerted = false;
+        }
+        Log.Info("todo edited");
+        Save();
+    }
+
+    /// <summary>Splits a trailing "@15:00" off the text; the due time is today, or tomorrow if that has passed.</summary>
+    private static (string Text, DateTime? Due) ParseDue(string text)
+    {
+        if (DueSuffix().Match(text) is not { Success: true } match)
+            return (text, null);
+        var hour = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+        var minute = match.Groups[2].Success ? int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture) : 0;
+        if (hour >= 24 || minute >= 60)
+            return (text, null);
+        var due = DateTime.Today.AddHours(hour).AddMinutes(minute);
+        if (due <= DateTime.Now)
+            due = due.AddDays(1);
+        return (text[..match.Index].TrimEnd(), due);
     }
 
     public void Toggle(TodoItem item)

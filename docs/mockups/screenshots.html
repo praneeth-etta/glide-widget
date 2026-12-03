@@ -1,0 +1,21 @@
+<!doctype html><meta charset=utf-8><link rel=stylesheet href=style.css>
+<div class=hub>
+ <div class=tabs>
+  <div class=tab><span class=ico>&#xE80F;</span>Home</div><div class=tab><span class=ico>&#xE787;</span>Today</div>
+  <div class=tab><span class=ico>&#xE916;</span>Focus</div><div class=tab><span class=ico>&#xE8D6;</span>Media</div>
+  <div class="tab on"><span class=ico>&#xE722;</span>Screenshots</div><div class=x><span class=ico>&#xE711;</span></div>
+ </div>
+ <div class=label>Today</div><div class=grid id=a></div>
+ <div class=label>Yesterday</div><div class=grid id=b></div>
+ <div class=row style="justify-content:space-between;margin-top:10px;padding-top:12px;border-top:1px solid #ffffff14">
+  <span class=sub>12 screenshots</span>
+  <span class=row style="gap:10px"><span style="font-weight:600">2 selected</span><span class=sub>1.4 MB</span>
+   <span class=circle><span class=ico>&#xE838;</span></span><span class=circle style="color:var(--danger)"><span class=ico>&#xE74D;</span></span><span class=circle><span class=ico>&#xE711;</span></span></span>
+ </div>
+</div>
+<script>
+const hues=[['#3b6fc4','#9db8ec'],['#2f9a7a','#9fd3c6'],['#8a54b8','#cdb3e6'],['#c07a3b','#ebc9a8'],['#3b6fc4','#b3c8ee'],['#c4506a','#eab6c2']];
+function tile(i,sel){const [h,c]=hues[i%6];return `<div class="shot${sel?' sel':''}" style="--h:${h};--c:${c}"><div class=bar></div><div class=side><i></i><i></i><i></i><i></i></div><div class=body><div class=cards><b></b><b></b><b></b></div><div class="pane${i%2?' lines':''}"></div></div>${sel?'<div class=tick><span class=ico>&#xE73E;</span></div>':''}</div>`}
+a.innerHTML=[0,1,2,3,4,5].map(i=>tile(i,i==1||i==4)).join('');
+b.innerHTML=[2,0,5].map(i=>tile(i,false)).join('');
+</script>

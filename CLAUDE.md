@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Glide Widget: a lightweight Windows 11 overlay (WPF, .NET 10, C#). A top "island" (Dynamic
+Glider (project and exe: GlideWidget): a lightweight Windows 11 overlay (WPF, .NET 10, C#). A top "island" (Dynamic
 Island style) plus side panels that glide in from screen edges; the left panel is a
 pinned-folder file shelf. `PLAN.md` holds the milestones, decisions and their status;
 `measurements/` holds the measurements log, the load test and the performance findings;
@@ -35,9 +35,9 @@ powershell.exe -NoProfile -Command "Start-Process 'C:\dev\glide-widget\src\Glide
 - No test project and no linter. Testing is the loop in `PLAN.md`: build, launch, read the
   log, the user tries it and reports. The tray menu has "Island: sample notification" and
   "Island: sample meeting in 4 min" for trying the island.
-- Measurements: `measurements\measure-load.ps1` on a Release build. Follow "How to
-  measure" at the top of `measurements/MEASUREMENTS.md` (conditions, commands, what to
-  record) so runs compare. `measurements/FINDINGS.md` tracks the performance audit.
+- Measurements: `measurements\measure-load.ps1` on a Release build. Follow
+  `measurements/README.md` (conditions, commands, what to record) so runs compare; numbers
+  go in `MEASUREMENTS.md`.
 - `tools/make-icons.ps1` regenerates `Assets/*.ico`.
 
 Files the app writes:

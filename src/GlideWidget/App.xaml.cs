@@ -59,7 +59,7 @@ public partial class App : Application
         }
 
         // Draw on the CPU: WPF's Direct3D path cost ~140 MB and 20 threads here for about
-        // the same CPU use (measurements/FINDINGS.md, F2). Must be set before any window.
+        // the same CPU use (see measurements/). Must be set before any window.
         RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
 
         // Invisible top-level window that receives hotkey and tray messages.
@@ -76,7 +76,7 @@ public partial class App : Application
         _tray.ReloadConfigRequested += () => ApplyConfig(reload: true);
         _tray.ExitRequested += RequestExit;
         _tray.SampleNotificationRequested += () => _island?.ShowNotification(Island.SampleData.NextNotification());
-        _tray.SampleMeetingRequested += () => _island?.SetMeetings(Island.SampleData.Meetings(soonMinutes: 4));
+        _tray.SampleMeetingRequested += () => _island?.SetMeetings(Island.SampleData.Meetings(soonMinutes: 4), isSample: true);
         _tray.ScreenshotsEnabled = () => _island?.ScreenshotsEnabled ?? true;
         _tray.ScreenshotsToggled += () => _island?.SetScreenshotsEnabled(!_island.ScreenshotsEnabled);
 
@@ -85,7 +85,7 @@ public partial class App : Application
         // --island-demo: sample meetings (the next in 8 min) and a notification shortly after start.
         if (e.Args.Contains("--island-demo") && _island is not null)
         {
-            _island.SetMeetings(Island.SampleData.Meetings(soonMinutes: 8));
+            _island.SetMeetings(Island.SampleData.Meetings(soonMinutes: 8), isSample: true);
             var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             timer.Tick += (_, _) =>
             {

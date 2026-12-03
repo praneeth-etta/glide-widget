@@ -30,8 +30,12 @@ internal sealed partial class OutlookSource : IDisposable
     private Outlook.Application? _app;
     private Outlook.NameSpace? _ns;
 
-    // Calendar Items collections must stay referenced, or their change events stop firing.
+    // Calendar and inbox Items collections must stay referenced, or their change events stop firing.
     private readonly List<Outlook.Items> _calendars = [];
+    private readonly List<Outlook.Items> _inboxes = [];
+
+    // Mail shown in the island (by EntryID) and not yet read, so one read in Outlook can be taken back.
+    private readonly HashSet<string> _shownMail = new(StringComparer.OrdinalIgnoreCase);
     private Outlook.Reminders? _reminders;
 
     // Reminders shown in the island (by item EntryID), so one handled in Outlook can be taken back.
@@ -123,6 +127,16 @@ internal sealed partial class OutlookSource : IDisposable
                 {
                     // Not every store has a calendar (archives, shared mailboxes).
                 }
+                try
+                {
+                    var inbox = store.GetDefaultFolder(Outlook.OlDefaultFolders.olFolderInbox).Items;
+                    inbox.ItemChange += OnInboxItemChange;
+                    _inboxes.Add(inbox);
+                }
+                catch (COMException)
+                {
+                    // Nor an inbox.
+                }
             }
             Log.Info($"outlook {_app.Version} connected, {_calendars.Count} calendars");
             LoadMeetings();
@@ -138,6 +152,8 @@ internal sealed partial class OutlookSource : IDisposable
     private void Disconnect(bool report)
     {
         _calendars.Clear();
+        _inboxes.Clear();
+        _shownMail.Clear();
         _reminders = null;
         foreach (var id in _shownReminders)
             Withdraw(ReminderKey(id));
@@ -270,7 +286,14 @@ internal sealed partial class OutlookSource : IDisposable
                     mailbox is null ? "Outlook" : $"Outlook · {Domain(mailbox)}",
                     text,
                     DateTime.Now,
-                    OpenItem(id)));
+                    OpenItem(id),
+                    Actions:
+                    [
+                        new("Mark read", HandleMail(id, delete: false)),
+                        new("Delete", HandleMail(id, delete: true)),
+                    ],
+                    Key: MailKey(id)));
+                _shownMail.Add(id);
             }
             catch (COMException ex)
             {
@@ -301,8 +324,15 @@ internal sealed partial class OutlookSource : IDisposable
             // A meeting's reminder (15 minutes before, by Outlook's default) is only a heads-up:
             // the countdown takes over shortly before the start. A sticky alert with buttons
             // would hold the island, and hovering it would grow it, for those whole 15 minutes.
-            if (item is Outlook.AppointmentItem)
+            if (item is Outlook.AppointmentItem appointment)
             {
+                // Outlook also fires reminders for cancelled meetings (their notices keep one) and
+                // for ones already over (overdue reminders fire after it starts or the PC wakes).
+                if (!Shown(appointment) || appointment.End <= DateTime.Now)
+                {
+                    Log.Info("outlook skipped a reminder for a cancelled or finished meeting");
+                    return;
+                }
                 Notify(new IslandNotification(subject, "Outlook · Reminder", when, DateTime.Now, OpenItem(id),
                     Glyph: "",
                     Transient: true));
@@ -333,7 +363,61 @@ internal sealed partial class OutlookSource : IDisposable
         _ => null,
     };
 
+    /// <summary>
+    /// Marks the mail read, or moves it to Deleted Items (so it can be got back), in the real
+    /// Outlook; called from the UI thread. The island has already taken the notification away.
+    /// </summary>
+    private Action HandleMail(string entryId, bool delete) => () => _com?.BeginInvoke(() =>
+    {
+        _shownMail.Remove(entryId);
+        object? item = null;
+        try
+        {
+            item = _ns?.GetItemFromID(entryId);
+            if (item is not Outlook.MailItem mail)
+                return;
+            if (delete)
+                mail.Delete();
+            else if (mail.UnRead)
+                mail.UnRead = false;
+            Log.Info(delete ? "outlook mail moved to Deleted Items" : "outlook mail marked read");
+        }
+        catch (COMException ex)
+        {
+            // Most likely the mail was already moved or deleted in Outlook.
+            Log.Warn($"outlook couldn't {(delete ? "delete" : "mark read")} the mail: 0x{ex.HResult:X8}");
+        }
+        finally
+        {
+            Release(item);
+        }
+    });
+
     private static string ReminderKey(string entryId) => $"outlook-reminder:{entryId}";
+
+    private static string MailKey(string entryId) => $"outlook-mail:{entryId}";
+
+    /// <summary>A mail was read in Outlook: its notification, and its count on the pill, go too.</summary>
+    private void OnInboxItemChange(object item)
+    {
+        try
+        {
+            // Inbox items change often (sync, categories); only the mails shown here matter.
+            if (_shownMail.Count == 0 || item is not Outlook.MailItem { UnRead: false } mail)
+                return;
+            var id = mail.EntryID;
+            if (_shownMail.Remove(id))
+                Withdraw(MailKey(id));
+        }
+        catch (COMException ex)
+        {
+            Log.Warn($"outlook couldn't check a changed mail: 0x{ex.HResult:X8}");
+        }
+        finally
+        {
+            Release(item);
+        }
+    }
 
     /// <summary>Snoozes (5 minutes) or dismisses the item's reminder, called from the UI thread.</summary>
     private Action HandleReminder(string entryId, bool snooze) => () => _com?.BeginInvoke(() =>

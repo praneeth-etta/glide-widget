@@ -18,9 +18,21 @@ public partial class IslandWindow
 {
     private const int LibraryMax = 30;
 
-    // Five to a row in the 528 wide body, with room for the scroll bar.
-    private const double LibraryTileWidth = 94;
-    private const double LibraryTileHeight = 59;
+    // Three to a row in the 528 wide body (3 x (160 + gap) leaves room for the scroll bar), big
+    // enough to tell screenshots apart. Decoded at twice the tile's width, so it stays sharp on
+    // screens scaled to 125% or 150%.
+    private const double LibraryTileWidth = 160;
+    private const double LibraryTileHeight = 100;
+    private const int LibraryDecodeWidth = (int)(LibraryTileWidth * 2);
+    private const int LibraryColumns = 3;
+
+    // The list shows this many rows (3 x 2), then scrolls, and ends on a whole row instead of
+    // halfway through a picture. These sizes mirror the XAML: the ShotTile's bottom margin and
+    // the day heading's height plus its SectionLabel margin.
+    private const int LibraryVisibleRows = 2;
+    private const double LibraryTileGap = 8;
+    private const double LibraryRowHeight = LibraryTileHeight + LibraryTileGap;
+    private const double LibraryHeadingHeight = 16 + 8;
 
     /// <summary>One day heading and its tiles.</summary>
     private sealed record LibraryGroup(string Name, List<ShotRow> Rows);
@@ -148,9 +160,30 @@ public partial class IslandWindow
             groups[^1].Rows.Add(row);
         }
         LibraryGroups.ItemsSource = groups;
+        LibraryScroll.MaxHeight = WholeRowsHeight(groups);
         LibraryScroll.Visibility = _library.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         LibraryEmpty.Visibility = _library.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         FillLibraryFooter();
+        // The list arrives after the hub has sized itself to the empty tab (or a delete shortened
+        // it), so the shell has to measure again or it clips the tiles at the old height.
+        if (_hubOpen && _hubTab == HubTab.Screenshots)
+            Update();
+    }
+
+    /// <summary>The list's height: the first <see cref="LibraryVisibleRows"/> rows of tiles, with the day headings above them.</summary>
+    private static double WholeRowsHeight(List<LibraryGroup> groups)
+    {
+        var height = 0.0;
+        var rows = 0;
+        foreach (var group in groups)
+        {
+            if (rows == LibraryVisibleRows)
+                break;
+            var shown = Math.Min((group.Rows.Count + LibraryColumns - 1) / LibraryColumns, LibraryVisibleRows - rows);
+            height += LibraryHeadingHeight + shown * LibraryRowHeight;
+            rows += shown;
+        }
+        return height;
     }
 
     /// <summary>Decodes in order on one thread and hands the pictures over in small batches.</summary>
@@ -161,7 +194,7 @@ public partial class IslandWindow
         {
             if (id != _libraryLoadId)
                 return;
-            if (DecodeThumbnail(shot.Path) is BitmapSource thumb)
+            if (DecodeThumbnail(shot.Path, LibraryDecodeWidth) is BitmapSource thumb)
                 batch.Add((shot, thumb));
             if (batch.Count >= 6)
             {

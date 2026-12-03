@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace GlideWidget.Island;
 
@@ -11,8 +12,16 @@ public partial class IslandWindow
     // Tasks shown on Home; the rest are on Today.
     private const int HomeTasks = 2;
 
+    // "Clear done" asks again for this long before it goes back to normal.
+    private static readonly TimeSpan ClearDoneConfirmTime = TimeSpan.FromSeconds(3);
+
     private Point _dragStart;
     private TodoItem? _dragItem;
+    private DispatcherTimer? _clearDoneTimer;
+
+    // A row's text is being edited. The lists aren't rebuilt meanwhile, or the box would vanish
+    // under the cursor (media events refill the hub often).
+    private bool _todoEditing;
 
     // What the Home list shows, so it's rebuilt only when that changes. Media events refill
     // Home often, and rebuilding throws away a hovered or focused row's state.
@@ -30,7 +39,31 @@ public partial class IslandWindow
         _todo.Due += OnTodoDue;
         HomeTodoAdd.KeyDown += OnAddTask;
         TodayTodoAdd.KeyDown += OnAddTask;
-        ClearDoneButton.Click += (_, _) => _todo.ClearDone();
+        ClearDoneButton.Click += (_, _) => OnClearDone();
+        ClearDoneButton.MouseLeave += (_, _) => DisarmClearDone();
+    }
+
+    /// <summary>The first click asks "Confirm?", the second clears; the button relaxes after a wait or when the pointer leaves.</summary>
+    private void OnClearDone()
+    {
+        if (_clearDoneTimer?.IsEnabled == true)
+        {
+            DisarmClearDone();
+            _todo.ClearDone();
+            return;
+        }
+        ClearDoneButton.Content = "Confirm?";
+        ClearDoneButton.SetResourceReference(ForegroundProperty, "Danger");
+        _clearDoneTimer ??= new DispatcherTimer(ClearDoneConfirmTime, DispatcherPriority.Normal, (_, _) => DisarmClearDone(), Dispatcher);
+        _clearDoneTimer.Stop();
+        _clearDoneTimer.Start();
+    }
+
+    private void DisarmClearDone()
+    {
+        _clearDoneTimer?.Stop();
+        ClearDoneButton.Content = "Clear done";
+        ClearDoneButton.ClearValue(ForegroundProperty);
     }
 
     private void OnAddTask(object sender, KeyEventArgs e)
@@ -62,6 +95,8 @@ public partial class IslandWindow
 
     private void FillHomeTodo()
     {
+        if (_todoEditing)
+            return;
         var open = _todo.OpenCount;
         HomeTodoCount.Text = open == 0 ? "" : $"{open} left";
         var items = _todo.Items.Where(i => !i.Done).Take(HomeTasks).ToList();
@@ -76,6 +111,8 @@ public partial class IslandWindow
 
     private void FillTodayTodo()
     {
+        if (_todoEditing)
+            return;
         var items = _todo.Items;
         var open = _todo.OpenCount;
         TodayTodoCount.Text = items.Count == 0 ? "" : open == 0 ? "all done" : $"{open} left";
@@ -113,6 +150,60 @@ public partial class IslandWindow
                 _todo.Remove(item);
             }),
         };
+    }
+
+    // ---- Editing a task's text ----
+
+    /// <summary>A double-click on the text swaps it for a text box; a single click still starts a drag.</summary>
+    private void TodoText_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount != 2 || sender is not TextBlock { DataContext: TodoRow row, Parent: Grid grid } label)
+            return;
+        var editor = grid.Children.OfType<TextBox>().First();
+        editor.Text = row.Item.Text;
+        label.Visibility = Visibility.Collapsed;
+        editor.Visibility = Visibility.Visible;
+        _todoEditing = true;
+        _dragItem = null;
+        // The box can only take focus once it is laid out.
+        Dispatcher.BeginInvoke(() =>
+        {
+            editor.Focus();
+            editor.SelectAll();
+        }, DispatcherPriority.Input);
+        e.Handled = true;
+    }
+
+    private void TodoEditor_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (sender is not TextBox editor)
+            return;
+        if (e.Key == Key.Enter)
+            EndTodoEdit(editor, save: true);
+        else if (e.Key == Key.Escape)
+            EndTodoEdit(editor, save: false);
+        else
+            return;
+        e.Handled = true;
+    }
+
+    private void TodoEditor_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        // Clicking away saves. Enter and Esc have already closed the box, so it is collapsed by now.
+        if (sender is TextBox { Visibility: Visibility.Visible } editor)
+            EndTodoEdit(editor, save: true);
+    }
+
+    private void EndTodoEdit(TextBox editor, bool save)
+    {
+        var text = editor.Text;
+        editor.Visibility = Visibility.Collapsed;
+        if (editor.Parent is Grid grid)
+            grid.Children.OfType<TextBlock>().First().Visibility = Visibility.Visible;
+        _todoEditing = false;
+        // A change rebuilds the lists through Changed, with the new text.
+        if (save && editor.DataContext is TodoRow row)
+            _todo.Edit(row.Item, text);
     }
 
     // ---- Drag to reorder ----
