@@ -156,6 +156,7 @@ public partial class IslandWindow : Window
         CompactView.MouseLeftButtonUp += (_, _) => OpenNotification();
         OpenButton.Click += (_, _) => OpenNotification();
         DismissButton.Click += (_, _) => DismissNotification();
+        CompactDismissButton.Click += (_, _) => DismissNotification();
         JoinButton.Click += (_, _) => Join(LiveMeeting());
         LiveView.MouseLeftButtonUp += (_, _) => OpenHub(HubTab.Today);
         LiveView.MouseRightButtonUp += (_, _) => DismissLive();
@@ -380,9 +381,15 @@ public partial class IslandWindow : Window
         CompactText.Text = OneLine(n.Text);
         CompactMoreText.Text = $"+{_notifications.Count - 1}";
         CompactMore.Visibility = _notifications.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-        // Room for the actions: the title and text give way.
-        CompactTitle.MaxWidth = n.Actions is { Count: > 0 } ? 150 : 260;
-        FillActions(CompactActions, n, keep: 0);
+        // A compact-only alert has text pills that fill the row, so it has no dismiss button.
+        CompactDismissButton.Visibility = n.StayCompact ? Visibility.Collapsed : Visibility.Visible;
+        CompactActions.Margin = new Thickness(8, 0, n.StayCompact ? 16 : 6, 0);
+        FillActions(CompactActions, n);
+        // Room for the buttons: the title and text give way. Icon buttons are 32 wide and 6 apart.
+        var count = n.Actions?.Count ?? 0;
+        var icons = n.Actions?.All(a => a.Glyph is not null) ?? true;
+        var buttons = icons ? count * 38 + (n.StayCompact ? 0 : 32) : 150;
+        CompactTitle.MaxWidth = Math.Max(90, 418 - 60 - 14 - buttons - (_notifications.Count > 1 ? 44 : 0) - 110);
     }
 
     private void FillExpanded()
@@ -396,7 +403,7 @@ public partial class IslandWindow : Window
         ExpandedText.Text = n.Text;
         OpenButton.Content = $"Open in {n.Source.Split(" · ")[0]}";
         OpenButton.Visibility = n.Open is null ? Visibility.Collapsed : Visibility.Visible;
-        FillActions(ExpandedActions, n, keep: 1);
+        FillActions(ExpandedHeaderActions, n);
         var more = _notifications.Skip(1).ToList();
         ExpandedMore.Visibility = more.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ExpandedBottomGap.Visibility = more.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -423,19 +430,27 @@ public partial class IslandWindow : Window
         JoinButton.Visibility = meeting.JoinUrl is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>Notification buttons after the first <paramref name="keep"/> children of the panel.</summary>
-    private void FillActions(Panel panel, IslandNotification n, int keep)
+    /// <summary>Replaces the panel's buttons with the notification's actions.</summary>
+    private void FillActions(Panel panel, IslandNotification n)
     {
-        while (panel.Children.Count > keep)
-            panel.Children.RemoveAt(keep);
+        panel.Children.Clear();
         foreach (var action in n.Actions ?? [])
         {
+            var icon = action.Glyph is not null;
             var button = new Button
             {
-                Content = action.Label,
+                Content = icon ? action.Glyph : action.Label,
                 Margin = new Thickness(panel.Children.Count > 0 ? 6 : 0, 0, 0, 0),
-                Style = (Style)FindResource("PillButton"),
+                Style = (Style)FindResource(icon ? "RoundIconButton" : "PillButton"),
+                ToolTip = action.Label,
             };
+            if (icon)
+            {
+                button.FontSize = 14;
+                button.SetResourceReference(BackgroundProperty, "IslandChip");
+                button.SetResourceReference(ForegroundProperty, action.Danger ? "Danger" : "PanelForeground");
+                System.Windows.Automation.AutomationProperties.SetName(button, action.Label);
+            }
             if (action.Primary)
             {
                 button.SetResourceReference(BackgroundProperty, "Accent");

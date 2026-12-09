@@ -289,8 +289,8 @@ internal sealed partial class OutlookSource : IDisposable
                     OpenItem(id),
                     Actions:
                     [
-                        new("Mark read", HandleMail(id, delete: false)),
-                        new("Delete", HandleMail(id, delete: true)),
+                        new("Mark read", HandleMail(id, delete: false), Glyph: "\uE73E"),
+                        new("Delete", HandleMail(id, delete: true), Glyph: "\uE74D", Danger: true),
                     ],
                     Key: MailKey(id)));
                 _shownMail.Add(id);
@@ -343,8 +343,8 @@ internal sealed partial class OutlookSource : IDisposable
                 Glyph: "\uE7ED",
                 Actions:
                 [
-                    new("Snooze", HandleReminder(id, snooze: true)),
-                    new("Dismiss", HandleReminder(id, snooze: false), Primary: true),
+                    new("Snooze", HandleReminder(id, snooze: true), Glyph: "\uE823"),
+                    new("Dismiss", HandleReminder(id, snooze: false), Primary: true, Glyph: "\uE73E"),
                 ],
                 Sticky: true,
                 Key: ReminderKey(id)));
@@ -535,10 +535,29 @@ internal sealed partial class OutlookSource : IDisposable
             Marshal.ReleaseComObject(comObject);
     }
 
+    // Outlook's plain text of an HTML mail writes every link as "text <https://...>", and
+    // newsletters open with "View in browser <url>" or invisible filler. Links, inline-image
+    // markers and zero-width characters are dropped, and the first line with real text is used.
+    // A line that held a link is kept only when it is a sentence, so "View in browser" and
+    // "Unsubscribe" labels are skipped. No such line leaves the subject alone.
+    [GeneratedRegex(@"<?https?://[^\s>]*>?|\[cid:[^\]]*\]|[​-‏­͏﻿]")]
+    private static partial Regex PreviewNoise();
+
+    [GeneratedRegex(@"\s{2,}")]
+    private static partial Regex ManySpaces();
+
     private static string FirstLine(string? body)
     {
-        var line = body?.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "";
-        return line.Length > 200 ? line[..200] : line;
+        foreach (var raw in (body ?? "").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var line = ManySpaces().Replace(PreviewNoise().Replace(raw, " "), " ").Trim();
+            if (!line.Any(char.IsLetterOrDigit))
+                continue;
+            if (raw.Contains("http", StringComparison.OrdinalIgnoreCase) && line.Count(c => c == ' ') < 4)
+                continue;
+            return line.Length > 200 ? line[..200] : line;
+        }
+        return "";
     }
 
     // "alice@example.com" -> "example.com", so several mailboxes can be told apart.

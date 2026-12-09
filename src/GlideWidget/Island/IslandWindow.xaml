@@ -431,7 +431,9 @@
                         <TextBlock x:Name="CompactGlyph" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{DynamicResource Accent}" />
                         <Border x:Name="CompactArt" CornerRadius="8" Visibility="Collapsed" />
                     </Grid>
-                    <StackPanel x:Name="CompactActions" Margin="8,0,16,0" DockPanel.Dock="Right" Orientation="Horizontal" />
+                    <!-- The buttons keep their place when the alert grows on hover: the same cluster sits in the expanded header. -->
+                    <Button x:Name="CompactDismissButton" Margin="0,0,14,0" Content="&#xE711;" DockPanel.Dock="Right" Background="{DynamicResource IslandChip}" Foreground="{DynamicResource PanelForeground}" Style="{StaticResource RoundIconButton}" ToolTip="Dismiss" />
+                    <StackPanel x:Name="CompactActions" Margin="8,0,6,0" DockPanel.Dock="Right" Orientation="Horizontal" />
                     <!-- Plain text, not a chip. -->
                     <Border x:Name="CompactMore" Margin="12,0,16,0" DockPanel.Dock="Right">
                         <TextBlock x:Name="CompactMoreText" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextTertiary}" />
@@ -446,22 +448,23 @@
                 </DockPanel>
 
                 <!-- Expanded notification, while hovering the compact one. -->
-                <StackPanel x:Name="ExpandedView" Width="558" Background="Transparent" Visibility="Collapsed">
-                    <DockPanel Margin="16,12,16,0">
+                <StackPanel x:Name="ExpandedView" Width="418" Background="Transparent" Visibility="Collapsed">
+                    <DockPanel Margin="16,12,14,0" Height="48">
                         <Grid Width="32" Height="32" Margin="0,0,12,0" DockPanel.Dock="Left">
                             <Ellipse x:Name="ExpandedAvatar" />
                             <TextBlock x:Name="ExpandedInitials" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="White" />
                             <TextBlock x:Name="ExpandedGlyph" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{DynamicResource Accent}" />
                             <Border x:Name="ExpandedArt" CornerRadius="8" Visibility="Collapsed" />
                         </Grid>
-                        <Button x:Name="DismissButton" Content="&#xE711;" DockPanel.Dock="Right" Style="{StaticResource RoundIconButton}" ToolTip="Dismiss" />
+                        <Button x:Name="DismissButton" Content="&#xE711;" DockPanel.Dock="Right" Background="{DynamicResource IslandChip}" Foreground="{DynamicResource PanelForeground}" Style="{StaticResource RoundIconButton}" ToolTip="Dismiss" />
+                        <StackPanel x:Name="ExpandedHeaderActions" Margin="8,0,6,0" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock x:Name="ExpandedTitle" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                             <TextBlock x:Name="ExpandedSource" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
                         </StackPanel>
                     </DockPanel>
                     <TextBlock x:Name="ExpandedText"
-                               Margin="16,12,16,0"
+                               Margin="60,0,16,0"
                                FontSize="14"
                                LineHeight="20"
                                LineStackingStrategy="BlockLineHeight"
@@ -469,7 +472,7 @@
                                TextTrimming="CharacterEllipsis"
                                TextWrapping="Wrap"
                                MaxHeight="80" />
-                    <StackPanel x:Name="ExpandedActions" Margin="16,12,16,0" Orientation="Horizontal">
+                    <StackPanel x:Name="ExpandedActions" Margin="60,12,16,0" Orientation="Horizontal">
                         <Button x:Name="OpenButton" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}" Content="Open" Style="{StaticResource PillButton}" />
                     </StackPanel>
                     <Border x:Name="ExpandedMore" Margin="0,12,0,0" BorderBrush="{DynamicResource IslandStroke}" BorderThickness="0,1,0,0">

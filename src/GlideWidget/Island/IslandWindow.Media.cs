@@ -71,7 +71,7 @@ public partial class IslandWindow
         ShowNotification(new IslandNotification(session.Title, $"Now playing · {session.App}", session.Artist, DateTime.Now,
             () => OpenHub(HubTab.Media),
             Glyph: "",
-            Actions: [new("Next", () => _media.Next(session.Id))],
+            Actions: [new("Next", () => _media.Next(session.Id), Glyph: "\uE893")],
             Image: session.Art,
             Transient: true));
     }

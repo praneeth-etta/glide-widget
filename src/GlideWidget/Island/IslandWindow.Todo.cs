@@ -82,12 +82,12 @@ public partial class IslandWindow
             Glyph: "",
             Actions:
             [
-                new("Snooze", () => _todo.Snooze(item, TimeSpan.FromMinutes(10))),
+                new("Snooze", () => _todo.Snooze(item, TimeSpan.FromMinutes(10)), Glyph: "\uE823"),
                 new("Done", () =>
                 {
                     if (!item.Done)
                         _todo.Toggle(item);
-                }, Primary: true),
+                }, Primary: true, Glyph: "\uE73E"),
             ],
             Sticky: true,
             Key: TodoKey(item)));

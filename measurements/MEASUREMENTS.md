@@ -23,7 +23,7 @@ scaling, .NET 10.0.13, Release builds. Times are local.
 
 | Date | Commit | Start | End | Hover CPU | Hub CPU | Shelf CPU | Idle (60 s / 5 min) |
 |---|---|---|---|---|---|---|---|
-| 2026-12-03 | 34b8259 | 70 MB | 93 MB | 7.7% | 16.6% | 10.3% | 0 / 0 ms |
+| 2026-12-03 | 31e400f | 70 MB | 93 MB | 7.7% | 16.6% | 10.3% | 0 / 0 ms |
 | 2026-10-23 22:23 | 8bb229c + staged fixes (9dc8443) | 68 MB | 86 MB | 6.5% | 13.0% | 10.2% | 31 / 63 ms |
 | 2026-10-23 22:40 | 8bb229c, same conditions | 132 MB | 237 MB | 12.2% | 9.2% | 19.7% | 125 / 234 ms |
 | 2026-10-23 15:52 | 8bb229c | 117 MB | 245 MB | 13% | 11.3% | 19.9% | 0 / 0 ms |
@@ -35,7 +35,7 @@ Start and End are private bytes. Rows are not all like for like; see each run's 
 
 ---
 
-## 2026-12-03 · 34b8259
+## 2026-12-03 · 31e400f
 
 Clean tree. Outlook connected, nothing playing, no timer, hub tab Home.
 
