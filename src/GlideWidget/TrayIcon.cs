@@ -63,7 +63,7 @@ internal sealed class TrayIcon : IDisposable
         var data = NewData(NIF_MESSAGE | NIF_ICON | NIF_TIP);
         data.uCallbackMessage = CallbackMessage;
         data.hIcon = LoadTrayIcon();
-        data.szTip = "Glide Widget";
+        data.szTip = $"Glider {AppInfo.Version}";
         _added = Shell_NotifyIcon(NIM_ADD, ref data);
         if (_added)
             Log.Info("tray icon added");
@@ -79,7 +79,7 @@ internal sealed class TrayIcon : IDisposable
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
         var lightTaskbar = key?.GetValue("SystemUsesLightTheme") is int value && value != 0;
-        var path = Path.Combine(AppContext.BaseDirectory, "Assets", lightTaskbar ? "tray-light.ico" : "tray-dark.ico");
+        var path = IconPath(lightTaskbar ? "tray-light.ico" : "tray-dark.ico");
         var size = GetSystemMetrics(SM_CXSMICON);
         var icon = LoadImage(IntPtr.Zero, path, IMAGE_ICON, size, size, LR_LOADFROMFILE);
         if (icon == IntPtr.Zero)
@@ -91,6 +91,37 @@ internal sealed class TrayIcon : IDisposable
             DestroyIcon(_icon);
         _icon = icon;
         return icon;
+    }
+
+    /// <summary>
+    /// LoadImage needs a file. The folder build has the icons next to the exe; the single-file
+    /// exe carries them inside and writes them out once to the app's data folder.
+    /// </summary>
+    private static string IconPath(string name)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", name);
+        if (File.Exists(path))
+            return path;
+        using var stream = typeof(TrayIcon).Assembly.GetManifestResourceStream(name);
+        if (stream is null)
+            return path;
+        var cached = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GlideWidget", "icons", name);
+        try
+        {
+            // Rewritten when the size differs, so a new version's icon replaces an old one.
+            if (!File.Exists(cached) || new FileInfo(cached).Length != stream.Length)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(cached)!);
+                using var file = File.Create(cached);
+                stream.CopyTo(file);
+            }
+            return cached;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"tray icon {name} couldn't be written: {ex.Message}");
+            return path;
+        }
     }
 
     private static string Truncate(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
@@ -134,6 +165,9 @@ internal sealed class TrayIcon : IDisposable
     {
         var hwnd = _host.Handle;
         var menu = CreatePopupMenu();
+        // Shown so a bug report can say which build it's about.
+        AppendMenu(menu, MF_STRING | MF_GRAYED, 0, $"Glider {AppInfo.Version}");
+        AppendMenu(menu, MF_SEPARATOR, 0, "");
         AppendMenu(menu, MF_STRING, OpenConfigCommand, "Open config");
         AppendMenu(menu, MF_STRING, ReloadConfigCommand, "Reload config");
         AppendMenu(menu, MF_SEPARATOR, 0, "");

@@ -39,12 +39,16 @@ powershell.exe -NoProfile -Command "Start-Process 'C:\dev\glide-widget\src\Glide
   `measurements/README.md` (conditions, commands, what to record) so runs compare; numbers
   go in `MEASUREMENTS.md`.
 - `tools/make-icons.ps1` regenerates `Assets/*.ico`.
+- `tools/release.ps1` builds the release downloads (zip and single exe) into `release\`;
+  the whole process is in `docs/releasing.md`. The version is `<Version>` in the csproj.
 
 Files the app writes:
 - `%LOCALAPPDATA%\GlideWidget\log.txt`: read it after every run; it logs state changes,
   memory at start/ready, and warnings. It stays open while the app runs. `log.prev.txt`
   holds the previous run, or this run's first part once the log passed 5 MB.
 - `%LOCALAPPDATA%\GlideWidget\state.json` (hub tab, Pomodoro lengths) and `todo.json`.
+- `%LOCALAPPDATA%\GlideWidget\icons\`: the tray icons, written out by the single-file exe,
+  which has no files beside it (`LoadImage` needs a file).
 - `%APPDATA%\GlideWidget\config.json`: the user's settings, edited by hand and reloaded
   from the tray. The app never writes to it except to create it with defaults.
 

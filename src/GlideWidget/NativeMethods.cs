@@ -62,6 +62,7 @@ internal static class NativeMethods
     public const int MDT_EFFECTIVE_DPI = 0;
 
     public const uint MF_STRING = 0x0;
+    public const uint MF_GRAYED = 0x1;
     public const uint MF_CHECKED = 0x8;
     public const uint MF_SEPARATOR = 0x800;
     public const uint TPM_RIGHTBUTTON = 0x0002;

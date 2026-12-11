@@ -36,7 +36,7 @@ internal static class Log
         _prevPath = Path.Combine(dir, "log.prev.txt");
         lock (Gate)
             Rotate();
-        Info($"start pid={Environment.ProcessId} runtime={Environment.Version} os={Environment.OSVersion.Version}");
+        Info($"start version={AppInfo.FullVersion} pid={Environment.ProcessId} runtime={Environment.Version} os={Environment.OSVersion.Version}");
     }
 
     /// <summary>Closes the log at exit; later lines are dropped.</summary>

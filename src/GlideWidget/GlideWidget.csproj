@@ -10,6 +10,11 @@
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <!-- Shown in the tray menu and logged at start. Bump for each release; tags are v<Version>. -->
+    <Version>0.1.0</Version>
+    <Product>Glider</Product>
+    <!-- Only English: drops the cs, de, es... resource folders from the build. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- The app is mostly idle with a small GC heap: no background GC thread (short pauses
          instead), and no profiling of hot methods for recompiling; see measurements/. -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
@@ -19,6 +24,8 @@
   <!-- Tray icons are loaded from files next to the exe. Made by tools\make-icons.ps1. -->
   <ItemGroup>
     <None Update="Assets\tray-*.ico" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Also inside the exe, for the single-file build, which has no files beside it. -->
+    <EmbeddedResource Include="Assets\tray-*.ico" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

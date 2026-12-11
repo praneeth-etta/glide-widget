@@ -73,6 +73,20 @@ It draws on the CPU, polls nothing, and wakes only for the next due event.
 Run history is in [`measurements/MEASUREMENTS.md`](measurements/MEASUREMENTS.md), and
 [`measurements/README.md`](measurements/README.md) says how to repeat it.
 
+## Download
+
+Get the latest version from the
+[Releases page](https://github.com/praneeth-etta/glide-widget/releases/latest). There are
+two downloads, the same app either way, and neither needs .NET or admin rights:
+
+- **The zip** (recommended): extract it somewhere permanent, such as
+  `%LOCALAPPDATA%\Programs\Glider`, and run `GlideWidget.exe`.
+- **The exe**: one file; move it somewhere permanent and run it.
+
+Glider isn't signed, so Windows says "Windows protected your PC" the first time: click
+*More info*, then *Run anyway*. To update, exit Glider from the tray and replace the folder
+or exe; your settings are kept.
+
 ## Build and run
 
 You need Windows 11 and the .NET 10 SDK. The repository is `glide-widget`, and the project
